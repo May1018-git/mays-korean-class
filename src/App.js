@@ -1782,20 +1782,25 @@ function TeacherPreply({data,save:persist}){
 }
 
 const ST_COLS=[
-  {key:'구독여부',  label:'구독',       w:64,  type:'select', opts:['구독','구독취소','체험수업']},
-  {key:'구독료',    label:'구독료',     w:80,  type:'money'},
-  {key:'이름',      label:'이름',       w:70,  type:'text'},
-  {key:'모국어 이름',label:'로마자',    w:80,  type:'text'},
-  {key:'구독 시작일',label:'구독 시작일',w:100, type:'date'},
-  {key:'레벨',      label:'레벨',       w:58,  type:'select', opts:['왕초보','초급','중급','고급']},
-  {key:'진도',      label:'진도',       w:148, type:'text'},
-  {key:'마지막수업',label:'마지막수업', w:100, type:'date'},
-  {key:'수업 전 리뷰',label:'수업 전 리뷰',w:120,type:'text'},
-  {key:'특이사항',  label:'특이사항',   w:160, type:'text'},
-  {key:'직업',      label:'직업',       w:90,  type:'text'},
-  {key:'나이',      label:'나이',       w:48,  type:'text'},
-  {key:'모국어',    label:'언어',       w:90,  type:'text'},
+  {key:'구독여부',  label:'구독',       w:76,  type:'select', opts:['구독','구독취소','체험수업'], pin:true},
+  {key:'구독료',    label:'구독료',     w:64,  type:'money', pin:true},
+  {key:'이름',      label:'이름',       w:84,  type:'text', pin:true},
+  {key:'모국어 이름',label:'로마자',    w:84,  type:'text', wrap:true},
+  {key:'구독 시작일',label:'구독 시작일',w:78, type:'date'},
+  {key:'레벨',      label:'레벨',       w:62,  type:'select', opts:['왕초보','초급','중급','고급']},
+  {key:'진도',      label:'진도',       w:128, type:'text', wrap:true},
+  {key:'마지막수업',label:'마지막 수업', w:78, type:'date'},
+  {key:'수업 전 리뷰',label:'수업 전 리뷰',w:110,type:'text', wrap:true},
+  {key:'특이사항',  label:'특이사항',   w:136, type:'text', wrap:true},
+  {key:'직업',      label:'직업',       w:70,  type:'text', wrap:true},
+  {key:'나이',      label:'나이',       w:44,  type:'text'},
+  {key:'모국어',    label:'언어',       w:70,  type:'text', wrap:true},
 ];
+// Presentation only: fixed widths of the drag-handle and delete columns, and left offsets for pinned columns.
+const ST_HANDLE_W=24, ST_DEL_W=30;
+const fmtDateShort=v=>{const m=String(v).match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);return m?`${m[1].slice(2)}.${m[2].padStart(2,'0')}.${m[3].padStart(2,'0')}`:v;};
+const ST_PIN_LEFT=(()=>{let x=ST_HANDLE_W;const m={};for(const c of ST_COLS){if(!c.pin)break;m[c.key]=x;x+=c.w;}return m;})();
+const ST_TABLE_W=ST_HANDLE_W+ST_DEL_W+ST_COLS.reduce((a,c)=>a+c.w,0);
 const LEVEL_ORDER=['왕초보','초급','중급','고급'];
 // Student-info writes change only what was edited, so a device holding stale data
 // can't overwrite edits made elsewhere. They throw on failure (shown as save status).
@@ -2022,17 +2027,28 @@ function TeacherSheets({data}){
         {sortedVisible.length===0
           ?<div style={{color:'var(--db-tm)',fontSize:15,padding:'20px 0'}}>해당하는 학생이 없어요.</div>
           :<div className="db-st-wrap">
-            <table className="db-st-tbl">
+            <table className="db-st-tbl" style={{minWidth:ST_TABLE_W}}>
+              <colgroup>
+                <col style={{width:ST_HANDLE_W}}/>
+                {ST_COLS.map(c=><col key={c.key} style={{width:c.w}}/>)}
+                <col style={{width:ST_DEL_W}}/>
+              </colgroup>
               <thead>
                 <tr>
-                  <th className="db-st-th" style={{width:28,minWidth:28}}></th>
-                  {ST_COLS.map(c=>(
-                    <th key={c.key} className="db-st-th" style={{width:c.w,minWidth:c.w,cursor:'pointer',userSelect:'none'}}
-                        onClick={()=>handleSortClick(c.key)}>
-                      {c.label}{sortCol===c.key?<span style={{marginLeft:4,opacity:.7}}>{sortDir==='asc'?'↑':'↓'}</span>:null}
-                    </th>
-                  ))}
-                  <th className="db-st-th" style={{width:40,minWidth:40}}></th>
+                  <th className="db-st-th db-st-pin" style={{left:0}}></th>
+                  {ST_COLS.map(c=>{
+                    const pinned=ST_PIN_LEFT[c.key]!==undefined;
+                    const lastPin=pinned&&!ST_COLS[ST_COLS.indexOf(c)+1]?.pin;
+                    return(
+                      <th key={c.key}
+                          className={`db-st-th sortable${sortCol===c.key?' sorted':''}${pinned?' db-st-pin':''}${lastPin?' pin-edge':''}${c.type==='money'?' num':''}`}
+                          style={pinned?{left:ST_PIN_LEFT[c.key]}:undefined}
+                          onClick={()=>handleSortClick(c.key)}>
+                        {c.label}{sortCol===c.key&&<span className="db-st-sort">{sortDir==='asc'?'↑':'↓'}</span>}
+                      </th>
+                    );
+                  })}
+                  <th className="db-st-th"></th>
                 </tr>
               </thead>
               <tbody>
@@ -2045,7 +2061,7 @@ function TeacherSheets({data}){
                         onDrop={()=>handleDrop(sKey)}
                         onDragEnd={()=>setDragKey(null)}
                         className={`db-st-tr${isEditingRow?' editing-row':''}${s._isNew?' _new-row':''}${dragKey===sKey?' dragging':''}`}>
-                      <td className="db-st-td">
+                      <td className="db-st-td db-st-pin" style={{left:0}}>
                         <div className={`db-st-drag-handle${canReorder?'':' disabled'}`}
                              draggable={canReorder}
                              onDragStart={e=>{
@@ -2056,11 +2072,15 @@ function TeacherSheets({data}){
                              }}
                              title={canReorder?'드래그해서 순서 변경':'전체 보기·정렬 없음 상태에서만 순서 변경 가능'}>⠿</div>
                       </td>
-                      {ST_COLS.map(col=>{
+                      {ST_COLS.map((col,ci)=>{
                         const isEditingCell=isEditingRow&&editing.colKey===col.key;
                         const val=s[col.key]||'';
+                        const pinned=ST_PIN_LEFT[col.key]!==undefined;
+                        const lastPin=pinned&&!ST_COLS[ci+1]?.pin;
                         return(
-                          <td key={col.key} className="db-st-td">
+                          <td key={col.key}
+                              className={`db-st-td${pinned?' db-st-pin':''}${lastPin?' pin-edge':''}${col.key==='이름'?' name':''}`}
+                              style={pinned?{left:ST_PIN_LEFT[col.key]}:undefined}>
                             {isEditingCell?(
                               col.type==='select'
                                 ?<select className="db-st-select" autoFocus value={editVal}
@@ -2083,13 +2103,20 @@ function TeacherSheets({data}){
                                       onBlur={commitEdit} onKeyDown={handleKey}
                                       onPaste={handlePaste}/>
                             ):(
-                              <div className="db-st-td-inner" style={{minWidth:col.w-24}}
+                              <div className={`db-st-td-inner${col.type==='money'?' num':''}${col.type==='date'?' date':''}`}
+                                title={col.wrap&&val?val:undefined}
                                 onClick={()=>startEdit(sKey,col.key,col.type==='money'?String(parseMoney(val)??''):val)}>
                                 {col.key==='구독여부'&&val
                                   ?<span className={`db-st-badge ${badgeClass(val)}`}>{val}</span>
+                                  :col.key==='레벨'&&LEVEL_ORDER.includes(val)
+                                  ?<span className={`db-st-lv lv${LEVEL_ORDER.indexOf(val)}`}>{val}</span>
                                   :col.type==='money'
-                                  ?<span className="db-st-money" style={{color:fmtMoney(val)?'var(--db-t)':'var(--db-tm)',fontStyle:fmtMoney(val)?'normal':'italic'}}>{fmtMoney(val)||'—'}</span>
-                                  :<span style={{color:val?'var(--db-t)':'var(--db-tm)',fontStyle:val?'normal':'italic'}}>{val||'—'}</span>
+                                  ?(fmtMoney(val)?<span className="db-st-money">{fmtMoney(val)}</span>:<span className="db-st-empty">—</span>)
+                                  :col.type==='date'&&val
+                                  ?<span className="db-st-txt" title={val}>{fmtDateShort(val)}</span>
+                                  :val
+                                  ?<span className={col.wrap?'db-st-txt clamp':'db-st-txt'}>{val}</span>
+                                  :<span className="db-st-empty">—</span>
                                 }
                               </div>
                             )}
@@ -2097,7 +2124,7 @@ function TeacherSheets({data}){
                         );
                       })}
                       <td className="db-st-td">
-                        <div className="db-st-del-btn" onClick={()=>setConfirmDel(sKey)}>🗑</div>
+                        <button className="db-st-del-btn" onClick={()=>setConfirmDel(sKey)} title="삭제" aria-label={`${s['이름']||'학생'} 삭제`}>🗑</button>
                       </td>
                     </tr>
                   );
