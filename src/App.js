@@ -2435,7 +2435,8 @@ function TeacherSheets({data}){
       return 0;
     });
   },[students,filter,sortCol,sortDir]);
-  const feeFilled=sortedVisible.filter(s=>parseMoney(s['구독료'])!==null);
+  // Only students currently subscribed (구독여부 '구독') with a fee entered count toward the total.
+  const feeFilled=sortedVisible.filter(s=>String(s['구독여부']||'').trim()==='구독'&&parseMoney(s['구독료'])!==null);
   const feeTotal=feeFilled.reduce((sum,s)=>sum+parseMoney(s['구독료']),0);
 
   return(
@@ -2455,7 +2456,7 @@ function TeacherSheets({data}){
             {feeFilled.length>0&&(
               <div className="db-sh-total">
                 구독료 합계 <b>{fmtMoney(feeTotal)}</b>
-                <span className="db-sh-total-sub">· 현재 목록 {sortedVisible.length}명 중 {feeFilled.length}명 입력</span>
+                <span className="db-sh-total-sub">· 구독 중 + 구독료 입력 {feeFilled.length}명 기준</span>
               </div>
             )}
             {saveState.status==='saving'&&(
