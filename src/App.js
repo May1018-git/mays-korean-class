@@ -1,6 +1,9 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import "./dashboard.css";
+import "./pixel.css";
 import { db } from "./firebase";
+import { LoginScreen, PendingScreen, LoadingScreen, CharacterSelect, StageBanner, PixelIcon, PixelChar } from "./entry";
+import { TeacherAnalytics } from "./analytics";
 import { doc, getDoc, setDoc, updateDoc, deleteField, onSnapshot, runTransaction, arrayUnion } from "firebase/firestore";
 import { BookOpen, FileText, Bell, BarChart3, Plus, Trash2, Send, User, GraduationCap, LogOut, Sparkles, CheckCircle, XCircle, Loader2, Megaphone, Lock, Clock, UserCheck, UserX, BookMarked, Edit3, ExternalLink, ChevronDown, ChevronUp, Download, BookText, ArrowUp, ArrowDown, Layers, RotateCcw, ArrowLeft, ArrowRight, Shuffle, FlagTriangleRight } from "lucide-react";
 
@@ -1376,9 +1379,17 @@ const TEACHER_PASSWORD = process.env.REACT_APP_TEACHER_PASSWORD || "may2024";
 const fget = async (key) => {
   try { const d = await getDoc(doc(db,"data",key)); return d.exists()?d.data().value:null; } catch { return null; }
 };
+const readStudents = async () => { const d = await getDoc(doc(db,"data","students")); return normStudents((d.exists()&&d.data().value)||[]); }; // throws when offline
 const fset = async (key, val) => {
   try { await setDoc(doc(db,"data",key),{value:val}); } catch(e) { console.error(e); }
 };
+
+// "로그인 상태 유지": the name (and, for the teacher, a hash of the code) kept on this device only.
+const STAY_KEY="mkc:stay";
+const store={get:k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch{}},del:k=>{try{localStorage.removeItem(k);}catch{}}};
+const hashCode=async t=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("mkc:"+t)))].map(b=>b.toString(16).padStart(2,"0")).join("");
+const NET_ERR="인터넷 연결을 확인하고 다시 시도해 주세요.\nPlease check your connection and try again.";
+const avatarKey=u=>u.role==="teacher"?"teacher:may":u.name;
 
 const normStudents = a => Array.isArray(a)?a.map(s=>typeof s==="string"?{name:s,status:"approved",requestedAt:null}:s):[];
 
@@ -1421,7 +1432,7 @@ const fmtVisitTime = t => {
   return `${d.getMonth()+1}.${d.getDate()} ${hm}`;
 };
 const LvBadge = ({lv}) => { const l=LV[lv]||LV.beginner; return <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${l.b}`}>{l.e} {l.n}</span>; };
-const Empty = ({ko,en}) => <div className="bg-white rounded-xl p-8 text-center text-slate-400 border border-dashed border-slate-300"><p>{ko}</p><p className="text-xs italic mt-1">{en}</p></div>;
+const Empty = ({ko,en}) => <div className="bg-white rounded-xl p-8 text-center text-slate-500 border border-dashed border-slate-300"><PixelChar id="dokkaebi" scale={3} className="mx-auto mb-3"/><p>{ko}</p><p className="text-xs italic mt-1">{en}</p></div>;
 const SectionTitle = ({ko,en}) => <h2 className="text-lg font-bold text-slate-800 mb-3">{ko} <span className="text-sm text-slate-400 font-normal">/ {en}</span></h2>;
 function ConfirmDelete({label,onConfirm,onCancel}){
   return(
@@ -1472,8 +1483,26 @@ export default function App() {
   const [user,setUser]=useState(null);
   const [data,setData]=useState({mat:[],tb:DEFAULT_TB,voc:[],ann:[],stu:[],icsUrl:'',sheetsUrl:'',sheetEdits:{},sheetNewStudents:[],sheetDeletedStudents:[],sheetOrder:[]});
 
+  const [avatars,setAvatars]=useState(null); // {name: characterId}; null until loaded
+  const [picking,setPicking]=useState(false);
+  const [loginErr,setLoginErr]=useState("");
+
   useEffect(()=>{
-    setView("login"); // show login immediately; data loads in background
+    (async()=>{ // stay signed in, if chosen on this device; otherwise show login right away
+      const kept=store.get(STAY_KEY);
+      if(!kept?.name){setView("login");return;}
+      try{
+        if(kept.role==="teacher"){
+          if(kept.h&&kept.h===await hashCode(TEACHER_PASSWORD)){setUser({name:kept.name,role:"teacher"});setView("teacher");return;}
+        }else{
+          const st=(await readStudents()).find(s=>s.name===kept.name)?.status;
+          if(st==="approved"||st==="pending"){setUser({name:kept.name,role:"student"});setView(st==="approved"?"student":"pending");return;}
+        }
+        store.del(STAY_KEY);
+      }catch{setLoginErr(NET_ERR);}
+      setView("login");
+    })();
+    fget("avatars").then(v=>setAvatars(a=>({...(v||{}),...a})));
     (async()=>{
       const [mat,tb,voc,ann,stuRaw,icsUrl,sheetsUrl,sheetEdits,sheetNewStudents,sheetDeletedStudents,sheetOrder]=await Promise.all([
         fget("materials"),fget("textbooks"),fget("vocab"),fget("announcements"),fget("students"),fget("icsUrl"),fget("sheetsUrl"),fget("sheetEdits"),fget("sheetNewStudents"),fget("sheetDeletedStudents"),fget("sheetOrder"),
@@ -1511,92 +1540,45 @@ export default function App() {
     setData(d=>({...d,[key]:val}));
   },[]);
 
-  const login = async (name,role,code) => {
+  const login = async (name,role,code,stay) => {
+    const keep=async()=>{if(stay)store.set(STAY_KEY,{name,role,...(role==="teacher"?{h:await hashCode(code)}:{})});else store.del(STAY_KEY);};
     if(role==="teacher"){
       if(code!==TEACHER_PASSWORD) return {error:"선생님 코드가 틀렸습니다. / Wrong teacher code."};
+      await keep().catch(()=>{});
       setUser({name,role}); setView("teacher"); return {ok:true};
     }
-    const latest=normStudents(await fget("students")||[]);
+    let latest;
+    // A failed read must not look like an empty list: saving on top of it would erase every student.
+    try{latest=await readStudents();}catch{return{error:NET_ERR};}
     const ex=latest.find(s=>s.name===name);
-    if(ex){
-      if(ex.status==="approved"){setUser({name,role});setView("student");return{ok:true};}
-      if(ex.status==="pending"){setUser({name,role});setView("pending");return{ok:true};}
-      if(ex.status==="rejected") return{error:"접속이 거절되었습니다. May 선생님께 문의하세요.\nAccess denied. Please contact May."};
-    }
+    if(ex?.status==="rejected") return{error:"접속이 거절되었습니다. May 선생님께 문의하세요.\nAccess denied. Please contact May."};
+    await keep();
+    if(ex?.status==="approved"){setUser({name,role});setView("student");return{ok:true};}
+    if(ex?.status==="pending"){setUser({name,role});setView("pending");return{ok:true};}
     const newStu=[...latest,{name,status:"pending",requestedAt:new Date().toISOString()}];
     await fset("students",newStu);
     setData(d=>({...d,stu:newStu}));
     setUser({name,role}); setView("pending"); return{ok:true};
   };
 
-  const logout=()=>{setUser(null);setView("login");};
-
-  if(view==="loading") return <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-50 to-purple-50"><Loader2 className="w-8 h-8 text-indigo-500 animate-spin"/></div>;
-  if(view==="login") return <LoginScreen onLogin={login}/>;
-  if(view==="pending") return <PendingScreen user={user} data={data} onApproved={()=>setView("student")} onRejected={()=>{setUser(null);setView("login");}} onCancel={()=>{setUser(null);setView("login");}}/>;
-  if(view==="teacher") return <TeacherApp user={user} data={data} save={save} onLogout={logout}/>;
-  return <StudentApp user={user} data={data} onLogout={logout}/>;
-}
-
-function LoginScreen({onLogin}){
-  const [n,setN]=useState("");const [role,setRole]=useState("student");const [code,setCode]=useState("");const [err,setErr]=useState("");const [loading,setLoading]=useState(false);
-  const go=async()=>{
-    if(!n.trim()){setErr("이름을 입력해주세요. / Enter your name.");return;}
-    if(role==="teacher"&&!code.trim()){setErr("코드를 입력해주세요.");return;}
-    setLoading(true);setErr("");
-    const r=await onLogin(n.trim(),role,code.trim());
-    if(r.error)setErr(r.error);
-    setLoading(false);
+  const leave=()=>{store.del(STAY_KEY);setLoginErr("");setPicking(false);setUser(null);setView("login");};
+  const pickAvatar=id=>{
+    const k=avatarKey(user);
+    setAvatars(a=>({...a,[k]:id}));setPicking(false);window.scrollTo(0,0);
+    store.set("mkc:avatar:"+k,id);
+    setDoc(doc(db,"data","avatars"),{value:{[k]:id}},{merge:true}).catch(()=>{});
   };
-  return(
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-sm">
-        <div className="text-center mb-6">
-<div className="w-14 h-14 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-lg"><BookOpen className="w-7 h-7 text-white"/></div>
-            <h1 className="text-2xl font-bold text-slate-800" style={{fontFamily:"'Jua',inherit"}}>May's Korean Class</h1>
-            <p className="text-slate-600 text-sm mt-2" style={{fontFamily:"'Jua',inherit"}}>✨ 함께하는 한국어 학습 공간 ✨</p>
-            <p className="text-xs text-slate-400 italic">A cozy Korean learning space with May</p>
-        </div>
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            {[["student","학생","Student",User],["teacher","선생님","Teacher",GraduationCap]].map(([r,ko,en,Icon])=>(
-              <button key={r} onClick={()=>setRole(r)} className={`p-3 rounded-xl border-2 transition flex flex-col items-center gap-1 ${role===r?(r==="student"?"border-indigo-500 bg-indigo-50 text-indigo-700":"border-purple-500 bg-purple-50 text-purple-700"):"border-slate-200 text-slate-600"}`}>
-                <Icon className="w-5 h-5"/><span className="text-sm font-medium">{ko}</span><span className="text-xs opacity-70">{en}</span>
-              </button>
-            ))}
-          </div>
-          <input type="text" value={n} onChange={e=>setN(e.target.value)} onKeyDown={e=>e.key==="Enter"&&go()} placeholder="이름 / Your name" className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-indigo-400 focus:outline-none text-sm"/>
-          {role==="student"&&<p className="text-xs text-slate-400 italic leading-relaxed">ℹ️ 첫 접속은 May 선생님 승인 필요<br/>First access needs teacher approval</p>}
-          {role==="teacher"&&<input type="password" value={code} onChange={e=>setCode(e.target.value)} onKeyDown={e=>e.key==="Enter"&&go()} placeholder="선생님 코드 / Teacher code" className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-purple-400 focus:outline-none text-sm"/>}
-          {err&&<div className="bg-red-50 border border-red-200 text-red-600 text-xs rounded-lg px-3 py-2 whitespace-pre-wrap">{err}</div>}
-          <button onClick={go} disabled={loading} className="w-full bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-medium py-3 rounded-xl shadow-md transition disabled:opacity-50 flex items-center justify-center gap-2">
-            {loading&&<Loader2 className="w-4 h-4 animate-spin"/>}시작하기 / Start
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
-function PendingScreen({user,data,onApproved,onRejected,onCancel}){
-  const [dots,setDots]=useState("");
-  useEffect(()=>{const iv=setInterval(()=>setDots(d=>d.length>=3?"":d+"."),500);return()=>clearInterval(iv);},[]);
-  const me=data.stu.find(s=>s.name===user?.name);
-  useEffect(()=>{
-    if(me?.status==="approved") onApproved();
-    if(me?.status==="rejected") onRejected();
-  },[me?.status]);
-  return(
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 to-purple-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-xl p-8 w-full max-w-sm text-center">
-        <div className="text-5xl mb-4">⏳</div>
-        <h2 className="text-xl font-bold text-slate-800 mb-2">승인 대기 중{dots}</h2>
-        <p className="text-sm text-slate-500 italic mb-4">Waiting for May's approval{dots}</p>
-        <p className="text-sm text-slate-600 mb-6 bg-amber-50 border border-amber-200 rounded-xl p-3">승인되면 자동으로 입장됩니다.<br/><span className="italic text-xs">You'll enter automatically once approved.</span></p>
-        <button onClick={onCancel} className="text-sm text-slate-400 underline">취소 / Cancel</button>
-      </div>
-    </div>
-  );
+  if(view==="loading") return <LoadingScreen/>;
+  if(view==="login") return <LoginScreen onLogin={login} initialError={loginErr}/>;
+  if(view==="pending") return <PendingScreen user={user} data={data} onApproved={()=>setView("student")} onRejected={leave} onCancel={leave}/>;
+  const avatar=avatars?.[avatarKey(user)]||store.get("mkc:avatar:"+avatarKey(user));
+  if(!avatar) return avatars===null?<LoadingScreen/>:<CharacterSelect name={user.name} onPick={pickAvatar}/>;
+  const shared={user,data,avatar,onLogout:leave,onAvatar:()=>setPicking(true)};
+  return(<>
+    {view==="teacher"?<TeacherApp {...shared} save={save} avatars={avatars||{}}/>:<StudentApp {...shared}/>}
+    {picking&&<CharacterSelect name={user.name} current={avatar} onPick={pickAvatar} onCancel={()=>setPicking(false)}/>}
+  </>);
 }
 
 function GameTab(){
@@ -1627,7 +1609,7 @@ const playChime = () => {
 };
 const NEW_REQUEST_WINDOW_MS = 10*60000;
 
-function TeacherApp({user,data,save,onLogout}){
+function TeacherApp({user,data,save,onLogout,avatar,avatars,onAvatar}){
   const [tab,setTab]=useState("home");
   const [visits,setVisits]=useState([]);
   const [toast,setToast]=useState(null);
@@ -1677,16 +1659,17 @@ function TeacherApp({user,data,save,onLogout}){
   },[]);
   const pending=pendingList.length;
   const navItems=[
-    {id:"home",    icon:"📊", ko:"대시보드",   en:"Dashboard"},
-    {id:"preply",  icon:"🔗", ko:"Preply",      en:"Preply"},
-    {id:"sheets",  icon:"📋", ko:"학생 정보",   en:"Student Info"},
-    {id:"mat",     icon:"📁", ko:"학습자료",    en:"Materials"},
-    {id:"tb",      icon:"📚", ko:"수업교재",    en:"Textbook"},
-    {id:"voc",     icon:"📝", ko:"단어장",      en:"Vocab"},
-    {id:"flash",   icon:"🃏", ko:"플래시카드",  en:"Flashcards"},
-    {id:"ann",     icon:"📢", ko:"공지",        en:"Notice"},
-    {id:"game",    icon:"🎮", ko:"게임",         en:"Game"},
-    {id:"students",icon:"👥", ko:"승인/관리",   en:"Students",   badge:pending||null},
+    {id:"home",    ko:"대시보드",   en:"Dashboard"},
+    {id:"preply",  ko:"Preply",      en:"Preply"},
+    {id:"stats",   ko:"분석",        en:"Analysis"},
+    {id:"sheets",  ko:"학생 정보",   en:"Student Info"},
+    {id:"mat",     ko:"학습자료",    en:"Materials"},
+    {id:"tb",      ko:"수업교재",    en:"Textbook"},
+    {id:"voc",     ko:"단어장",      en:"Vocab"},
+    {id:"flash",   ko:"플래시카드",  en:"Flashcards"},
+    {id:"ann",     ko:"공지",        en:"Notice"},
+    {id:"game",    ko:"게임",         en:"Game"},
+    {id:"students",ko:"승인/관리",   en:"Students",   badge:pending||null},
   ];
   const cur=navItems.find(i=>i.id===tab)||navItems[0];
   return(
@@ -1703,7 +1686,7 @@ function TeacherApp({user,data,save,onLogout}){
       )}
       <aside className="db-sidebar">
         <div className="db-brand">
-          <div className="db-logo">🎓</div>
+          <div className="db-logo"><PixelIcon name="tb" size={24}/></div>
           <div className="db-brand-name">May's Korean Class</div>
           <div className="db-brand-sub">메이의 한국어 수업</div>
         </div>
@@ -1711,7 +1694,7 @@ function TeacherApp({user,data,save,onLogout}){
           <div className="db-nav-section">메뉴</div>
           {navItems.map(item=>(
             <button key={item.id} onClick={()=>setTab(item.id)} className={`db-nav-item${tab===item.id?" active":""}`}>
-              <span className="db-nav-icon">{item.icon}</span>
+              <PixelIcon name={item.id} size={24} className="db-nav-icon"/>
               <span className="db-nav-ko">{item.ko}</span>
               {item.badge?<span className="db-nav-badge">{item.badge}</span>:<span className="db-nav-en">{item.en}</span>}
             </button>
@@ -1719,7 +1702,7 @@ function TeacherApp({user,data,save,onLogout}){
         </nav>
         <div className="db-sidebar-footer">
           <div className="db-user-card">
-            <div className="db-av">M</div>
+            <button className="db-av" onClick={onAvatar} title="캐릭터 바꾸기" aria-label="캐릭터 바꾸기"><PixelChar id={avatar} scale={2}/></button>
             <div style={{flex:1,minWidth:0}}>
               <div className="db-uname">{user.name}</div>
               <div className="db-urole">선생님 · Teacher</div>
@@ -1732,10 +1715,16 @@ function TeacherApp({user,data,save,onLogout}){
         <header className="db-topbar">
           <span className="db-tb-title">{cur.ko}</span>
           <span className="db-tb-sub">/ {cur.en}</span>
+          <span className="px-top-act">
+            <button onClick={onAvatar} aria-label="캐릭터 바꾸기"><PixelChar id={avatar} scale={1.5}/></button>
+            <button onClick={onLogout} aria-label="로그아웃"><LogOut size={18}/></button>
+          </span>
         </header>
         <div className="db-content">
-          {tab==="home"     &&<TeacherHome data={data} setTab={setTab} visits={visits} notifPerm={notifPerm} onEnableNotif={enableNotif}/>}
+          <StageBanner tab={tab} avatar={avatar} name="May 선생님" note={`${new Date().toLocaleDateString("ko-KR",{month:"long",day:"numeric",weekday:"long"})} · 오늘도 수업 준비 완료!`}/>
+          {tab==="home"     &&<TeacherHome data={data} setTab={setTab} visits={visits} avatars={avatars} notifPerm={notifPerm} onEnableNotif={enableNotif}/>}
           {tab==="students" &&<TeacherStudents data={data} save={save} visits={visits}/>}
+          {tab==="stats"    &&<AnalyticsTab data={data} setTab={setTab}/>}
           {tab==="sheets"   &&<TeacherSheets data={data}/>}
           {tab==="mat"      &&<TeacherMat data={data} save={save}/>}
           {tab==="tb"       &&<TeacherTB data={data} save={save}/>}
@@ -1749,7 +1738,7 @@ function TeacherApp({user,data,save,onLogout}){
       <nav className="db-mob-nav">
         {navItems.map(item=>(
           <button key={item.id} onClick={()=>setTab(item.id)} className={`db-mob-ni${tab===item.id?" active":""}`}>
-            <span className="db-mob-ni-icon">{item.icon}</span>
+            <PixelIcon name={item.id} size={24} className="db-mob-ni-icon"/>
             <span className="db-mob-ni-label">{item.ko}</span>
           </button>
         ))}
@@ -1758,7 +1747,7 @@ function TeacherApp({user,data,save,onLogout}){
   );
 }
 
-function StudentApp({user,data,onLogout}){
+function StudentApp({user,data,onLogout,avatar,onAvatar}){
   const [tab,setTab]=useState("home");
   const lastLogged=useRef({});
   useEffect(()=>{logVisit(user.name,"login");},[user.name]);
@@ -1769,20 +1758,20 @@ function StudentApp({user,data,onLogout}){
     logVisit(user.name,tab);
   },[tab,user.name]);
   const navItems=[
-    {id:"home",  icon:"🏠", ko:"홈",         en:"Home"},
-    {id:"ann",   icon:"📢", ko:"공지",       en:"Notice"},
-    {id:"mat",   icon:"📁", ko:"학습자료",   en:"Materials"},
-    {id:"tb",    icon:"📚", ko:"수업교재",   en:"Textbook"},
-    {id:"voc",   icon:"📝", ko:"단어장",     en:"Vocab"},
-    {id:"flash", icon:"🃏", ko:"플래시카드", en:"Flashcards"},
-    {id:"game",  icon:"🎮", ko:"게임",       en:"Game"},
+    {id:"home",  ko:"홈",         en:"Home"},
+    {id:"ann",   ko:"공지",       en:"Notice"},
+    {id:"mat",   ko:"학습자료",   en:"Materials"},
+    {id:"tb",    ko:"수업교재",   en:"Textbook"},
+    {id:"voc",   ko:"단어장",     en:"Vocab"},
+    {id:"flash", ko:"플래시카드", en:"Flashcards"},
+    {id:"game",  ko:"게임",       en:"Game"},
   ];
   const cur=navItems.find(i=>i.id===tab)||navItems[0];
   return(
     <div className="db-app">
       <aside className="db-sidebar">
         <div className="db-brand">
-          <div className="db-logo">🎓</div>
+          <div className="db-logo"><PixelIcon name="tb" size={24}/></div>
           <div className="db-brand-name">May's Korean Class</div>
           <div className="db-brand-sub">메이의 한국어 수업</div>
         </div>
@@ -1790,7 +1779,7 @@ function StudentApp({user,data,onLogout}){
           <div className="db-nav-section">메뉴</div>
           {navItems.map(item=>(
             <button key={item.id} onClick={()=>setTab(item.id)} className={`db-nav-item${tab===item.id?" active":""}`}>
-              <span className="db-nav-icon">{item.icon}</span>
+              <PixelIcon name={item.id} size={24} className="db-nav-icon"/>
               <span className="db-nav-ko">{item.ko}</span>
               <span className="db-nav-en">{item.en}</span>
             </button>
@@ -1798,7 +1787,7 @@ function StudentApp({user,data,onLogout}){
         </nav>
         <div className="db-sidebar-footer">
           <div className="db-user-card">
-            <div className="db-av">{user.name[0]}</div>
+            <button className="db-av" onClick={onAvatar} title="캐릭터 바꾸기" aria-label="캐릭터 바꾸기"><PixelChar id={avatar} scale={2}/></button>
             <div style={{flex:1,minWidth:0}}>
               <div className="db-uname">{user.name}</div>
               <div className="db-urole">학생 · Student</div>
@@ -1811,9 +1800,14 @@ function StudentApp({user,data,onLogout}){
         <header className="db-topbar">
           <span className="db-tb-title">{cur.ko}</span>
           <span className="db-tb-sub">/ {cur.en}</span>
+          <span className="px-top-act">
+            <button onClick={onAvatar} aria-label="캐릭터 바꾸기"><PixelChar id={avatar} scale={1.5}/></button>
+            <button onClick={onLogout} aria-label="로그아웃"><LogOut size={18}/></button>
+          </span>
         </header>
         <div className="db-content">
-          {tab==="home"  &&<StudentHome user={user} data={data} setTab={setTab}/>}
+          <StageBanner tab={tab} avatar={avatar} name={user.name}/>
+          {tab==="home"  &&<StudentHome data={data} setTab={setTab}/>}
           {tab==="ann"   &&<StudentAnn ann={data.ann}/>}
           {tab==="mat"   &&<StudentMat mat={data.mat}/>}
           {tab==="tb"    &&<StudentTB tb={data.tb}/>}
@@ -1825,7 +1819,7 @@ function StudentApp({user,data,onLogout}){
       <nav className="db-mob-nav">
         {navItems.map(item=>(
           <button key={item.id} onClick={()=>setTab(item.id)} className={`db-mob-ni${tab===item.id?" active":""}`}>
-            <span className="db-mob-ni-icon">{item.icon}</span>
+            <PixelIcon name={item.id} size={24} className="db-mob-ni-icon"/>
             <span className="db-mob-ni-label">{item.ko}</span>
           </button>
         ))}
@@ -1834,16 +1828,13 @@ function StudentApp({user,data,onLogout}){
   );
 }
 
-function TeacherHome({data,setTab,visits=[],notifPerm,onEnableNotif}){
+function TeacherHome({data,setTab,visits=[],avatars={},notifPerm,onEnableNotif}){
   const pending=data.stu.filter(s=>s.status==="pending");
   const [showAllVisits,setShowAllVisits]=useState(false);
   const sessions=useMemo(()=>groupSessions(visits),[visits]);
   const todayVisitors=new Set(visits.filter(v=>new Date(v.t).toDateString()===new Date().toDateString()).map(v=>v.n)).size;
   const shownSessions=sessions.slice(0,showAllVisits?30:8);
   const now=new Date();
-  const days=["일요일","월요일","화요일","수요일","목요일","금요일","토요일"];
-  const dateStr=`${now.getFullYear()}년 ${now.getMonth()+1}월 ${now.getDate()}일`;
-  const dayStr=days[now.getDay()];
   const [lessons,setLessons]=useState([]);
   useEffect(()=>{
     if(!data.icsUrl)return;
@@ -1859,13 +1850,6 @@ function TeacherHome({data,setTab,visits=[],notifPerm,onEnableNotif}){
   const fmtTime=d=>d.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',hour12:false});
   return(
     <div>
-      <div className="db-welcome">
-        <div>
-          <div className="db-w-hi">안녕하세요, May 선생님 👋</div>
-          <div className="db-w-sub">오늘도 수업 준비 완료! · All set for today's class</div>
-        </div>
-        <div className="db-w-date">{dateStr}<br/>{dayStr}</div>
-      </div>
       {!data.icsUrl?(
         <div className="db-ics-prompt" onClick={()=>setTab("preply")}>
           <div className="db-ics-prompt-icon">📅</div>
@@ -1878,19 +1862,19 @@ function TeacherHome({data,setTab,visits=[],notifPerm,onEnableNotif}){
         <>
           <div className="db-stats">
             <div className="db-stat s1" onClick={()=>setTab("preply")}>
-              <div className="db-stat-icon">☀️</div>
+              <div className="db-stat-icon"><PixelIcon name="clock" size={36}/></div>
               <div className="db-stat-num">{todayLessons.length}</div>
               <div className="db-stat-ko">오늘 수업</div>
               <div className="db-stat-en">Today</div>
             </div>
             <div className="db-stat s2" onClick={()=>setTab("preply")}>
-              <div className="db-stat-icon">📆</div>
+              <div className="db-stat-icon"><PixelIcon name="preply" size={36}/></div>
               <div className="db-stat-num">{weekLessons.length}</div>
               <div className="db-stat-ko">이번 주</div>
               <div className="db-stat-en">This Week</div>
             </div>
             <div className="db-stat s3" onClick={()=>setTab("preply")}>
-              <div className="db-stat-icon">📋</div>
+              <div className="db-stat-icon"><PixelIcon name="sheets" size={36}/></div>
               <div className="db-stat-num">{lessons.length}</div>
               <div className="db-stat-ko">총 예정</div>
               <div className="db-stat-en">Upcoming</div>
@@ -1946,7 +1930,7 @@ function TeacherHome({data,setTab,visits=[],notifPerm,onEnableNotif}){
           ?<div className="db-visit-empty">아직 방문 기록이 없어요 · No visits yet</div>
           :shownSessions.map(s=>(
             <div key={`${s.name}-${s.start}`} className="db-visit-row">
-              <div className="db-visit-av">{s.name[0]}</div>
+              <div className="db-visit-av">{avatars[s.name]?<PixelChar id={avatars[s.name]} scale={1.5}/>:s.name[0]}</div>
               <div className="db-visit-main">
                 <div className="db-visit-name">{s.name}</div>
                 <div className="db-visit-tabs">
@@ -1974,29 +1958,24 @@ function TeacherHome({data,setTab,visits=[],notifPerm,onEnableNotif}){
   );
 }
 
-function StudentHome({user,data,setTab}){
+function StudentHome({data,setTab}){
   const latest=data.ann[0];
   const preview=s=>s&&s.length>80?s.slice(0,80)+"…":s||"";
   const tiles=[
-    {icon:"🃏",ko:"플래시카드",en:"FLASHCARDS",tab:"flash"},
-    {icon:"📝",ko:"단어장",    en:"VOCABULARY",tab:"voc"},
-    {icon:"📢",ko:"공지",      en:"NOTICE",    tab:"ann"},
-    {icon:"📁",ko:"학습자료",  en:"MATERIALS", tab:"mat"},
-    {icon:"📚",ko:"수업교재",  en:"TEXTBOOK",  tab:"tb"},
-    {icon:"🔗",ko:"Preply",   en:"PREPLY",    url:"https://preply.com/"},
+    {icon:"flash",ko:"플래시카드",en:"FLASHCARDS",tab:"flash"},
+    {icon:"voc",ko:"단어장",    en:"VOCABULARY",tab:"voc"},
+    {icon:"ann",ko:"공지",      en:"NOTICE",    tab:"ann"},
+    {icon:"mat",ko:"학습자료",  en:"MATERIALS", tab:"mat"},
+    {icon:"tb",ko:"수업교재",  en:"TEXTBOOK",  tab:"tb"},
+    {icon:"preply",ko:"Preply",   en:"PREPLY",    url:"https://preply.com/"},
   ];
   return(
     <div>
-      <div className="db-sw-card">
-        <div className="db-sw-hi">안녕하세요, {user.name}! 👋</div>
-        <div className="db-sw-sub">오늘도 화이팅! · Keep up the great work!</div>
-        <div className="db-sw-tag">🎓 May's Korean Class</div>
-      </div>
       <div className="db-sec-hd"><div className="db-sec-title">바로가기 · Quick Study</div></div>
       <div className="db-tile-grid">
         {tiles.map(t=>(
           <button key={t.tab||t.url} className="db-tile" onClick={()=>t.url?window.open(t.url,"_blank"):setTab(t.tab)}>
-            <div className="db-tile-icon">{t.icon}</div>
+            <div className="db-tile-icon"><PixelIcon name={t.icon} size={60}/></div>
             <div className="db-tile-ko">{t.ko}</div>
             <div className="db-tile-en">{t.en}</div>
           </button>
@@ -2257,6 +2236,27 @@ const ST_TABLE_W=ST_HANDLE_W+ST_DEL_W+ST_COLS.reduce((a,c)=>a+c.w,0);
 const LEVEL_ORDER=['왕초보','초급','중급','고급'];
 // Student-info writes change only what was edited, so a device holding stale data
 // can't overwrite edits made elsewhere. They throw on failure (shown as save status).
+const mergeSheetStudents=(csvBase,{sheetEdits={},sheetNewStudents=[],sheetDeletedStudents=[]})=>[
+  ...csvBase.filter(o=>!sheetDeletedStudents.includes(o['이름'])).map(o=>({...o,...(sheetEdits[o['이름']]||{}),_src:o['이름']})),
+  ...sheetNewStudents,
+];
+const csvToStudents=text=>{
+  const{headers,rows}=parseSheetsCSV(text);
+  return rows.map(r=>{const obj={};headers.forEach((h,i)=>{obj[h]=r[i]||'';});return obj;});
+};
+function AnalyticsTab({data,setTab}){
+  const [csv,setCsv]=useState(null);const [err,setErr]=useState(false);
+  const url=data.sheetsUrl||DEFAULT_SHEETS_URL;
+  useEffect(()=>{
+    let on=true;setErr(false);
+    fetch('/api/sheets?url='+encodeURIComponent(url))
+      .then(r=>{if(!r.ok)throw new Error('sheets');return r.text();})
+      .then(t=>on&&setCsv(csvToStudents(t))).catch(()=>on&&setErr(true));
+    return()=>{on=false;};
+  },[url]);
+  const students=useMemo(()=>mergeSheetStudents(csv||[],data),[csv,data.sheetEdits,data.sheetNewStudents,data.sheetDeletedStudents]);
+  return <TeacherAnalytics data={data} students={students} studentsState={err?"error":csv?"ready":"loading"} parseDate={parseICSDate} parseMoney={parseMoney} setTab={setTab}/>;
+}
 const sheetRef=k=>doc(db,"data",k);
 const sheetSaveCell=(name,col,val)=>setDoc(sheetRef("sheetEdits"),{value:{[name]:{[col]:val}}},{merge:true});
 const sheetMarkDeleted=name=>setDoc(sheetRef("sheetDeletedStudents"),{value:arrayUnion(name)},{merge:true});
@@ -2298,8 +2298,7 @@ function TeacherSheets({data}){
     fetch('/api/sheets?url='+encodeURIComponent(sheetsUrl))
       .then(r=>{if(!r.ok)throw new Error('서버 오류');return r.text();})
       .then(text=>{
-        const{headers,rows}=parseSheetsCSV(text);
-        setCsvBase(rows.map(r=>{const obj={};headers.forEach((h,i)=>{obj[h]=r[i]||'';});return obj;}));
+        setCsvBase(csvToStudents(text));
         setLoading(false);
       }).catch(()=>{setErr('시트를 불러오지 못했어요. 잠시 후 다시 시도해주세요.');setLoading(false);});
   },[sheetsUrl]);
@@ -2307,11 +2306,7 @@ function TeacherSheets({data}){
   useEffect(()=>{setNewPatches({});},[sheetNewStudents]);
 
   const students=useMemo(()=>{
-    const csv=csvBase
-      .filter(o=>!sheetDeletedStudents.includes(o['이름']))
-      .map(o=>({...o,...(sheetEdits[o['이름']]||{}),_src:o['이름']}));
-    const fresh=sheetNewStudents.map(n=>({...n,...(newPatches['new:'+n._id]||{})}));
-    const merged=[...csv,...fresh];
+    const merged=mergeSheetStudents(csvBase,{sheetEdits,sheetDeletedStudents,sheetNewStudents:sheetNewStudents.map(n=>({...n,...(newPatches['new:'+n._id]||{})}))});
     if(!sheetOrder.length)return merged;
     const idx=new Map(sheetOrder.map((k,i)=>[k,i]));
     const key=s=>s._isNew?('new:'+s._id):s._src;
@@ -2761,7 +2756,7 @@ function TeacherMat({data,save}){
         <div key={m.id} className="bg-white rounded-xl mb-2 border border-slate-200">
           <div className="flex items-center px-3 py-3">
             <button onClick={()=>setOpen(open===m.id?null:m.id)} className="flex-1 flex items-center gap-2 text-left min-w-0">
-              <span className="font-medium text-slate-800 text-sm truncate">{m.title}</span>
+              <PixelIcon name="mat" size={30}/><span className="font-medium text-slate-800 text-sm truncate">{m.title}</span>
               {open===m.id?<ChevronUp className="w-4 h-4 text-slate-400 flex-shrink-0"/>:<ChevronDown className="w-4 h-4 text-slate-400 flex-shrink-0"/>}
             </button>
             <div className="flex gap-0.5 ml-2">
@@ -2962,7 +2957,7 @@ function TeacherVoc({data,save}){
         const oi=voc.findIndex(x=>x.id===s.id);
         return(
         <div key={s.id} className="bg-white rounded-xl p-4 mb-2 border border-slate-200 flex justify-between items-center">
-          <div><p className="font-bold text-slate-800">{s.name}</p><p className="text-xs text-slate-500">{s.words.length}개 단어</p></div>
+          <div className="px-row"><PixelIcon name="voc" size={42}/><div><p className="font-bold text-slate-800">{s.name}</p><p className="text-xs text-slate-500">{s.words.length}개 단어</p></div></div>
           <div className="flex gap-0.5">
             <button onClick={()=>moveUp(oi)} disabled={fi===0} className="text-slate-300 hover:text-indigo-500 p-1.5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed"><ArrowUp className="w-3.5 h-3.5"/></button>
             <button onClick={()=>moveDown(oi)} disabled={fi===fa.length-1} className="text-slate-300 hover:text-indigo-500 p-1.5 rounded-lg disabled:opacity-30 disabled:cursor-not-allowed"><ArrowDown className="w-3.5 h-3.5"/></button>
@@ -3045,7 +3040,7 @@ function TeacherFlash({data,save}){
     const selectedWordCount=decks.filter(d=>selectedIds.includes(d.id)).reduce((s,d)=>s+d.words.length,0);
     return(
       <div className="pb-16">
-        <SectionTitle ko="🎴 플래시카드" en="Flashcards"/>
+        <SectionTitle ko="플래시카드" en="Flashcards"/>
         <p className="text-xs text-slate-500 mb-3">단어장을 선택하고 카드를 넘기며 학습하세요. (선생님 전용)</p>
         <button onClick={()=>{setMultiMode(m=>!m);setSelectedIds([]);}} className={`mb-3 px-3 py-2 rounded-xl text-sm font-medium flex items-center gap-1 ${multiMode?"bg-indigo-500 text-white":"bg-indigo-50 text-indigo-600"}`}>
           <Layers className="w-4 h-4"/>{multiMode?"덱 여러 개 선택 중 · Tap to cancel":"여러 덱 합쳐서 학습 · Merge decks"}
@@ -3055,7 +3050,7 @@ function TeacherFlash({data,save}){
           const oi=usingVoc?data.voc.findIndex(x=>x.id===d.id):fi;
           return(
             <div key={d.id} onClick={()=>multiMode&&toggleSel(d.id)} className={`bg-white rounded-xl p-4 mb-2 border flex items-center justify-between ${multiMode?`cursor-pointer ${isSel?"border-indigo-400 ring-2 ring-indigo-100":"border-slate-200"}`:"border-slate-200"}`}>
-              <div className="flex-1 min-w-0 mr-2"><p className="font-bold text-slate-800 truncate">{d.name}</p><p className="text-xs text-slate-500">{d.words.length}개 단어</p></div>
+              <PixelIcon name="flash" size={42} className="mr-3"/><div className="flex-1 min-w-0 mr-2"><p className="font-bold text-slate-800 truncate">{d.name}</p><p className="text-xs text-slate-500">{d.words.length}개 단어</p></div>
               {multiMode?
                 <div className={`w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 ${isSel?"bg-indigo-500 border-indigo-500":"border-slate-300"}`}>{isSel&&<CheckCircle className="w-4 h-4 text-white"/>}</div>
               :<div className="flex gap-0.5 items-center">
@@ -3155,11 +3150,11 @@ function TeacherAnn({data,save}){
 }
 
 function StudentAnn({ann}){
-  return(<div><SectionTitle ko="📢 공지사항" en="Announcements"/>
+  return(<div><SectionTitle ko="공지사항" en="Announcements"/>
     {ann.length===0?<Empty ko="공지가 없습니다" en="No announcements yet"/>:ann.map(a=>(
       <div key={a.id} className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-2">
-        <p className="text-sm text-slate-700 whitespace-pre-wrap">{a.text}</p>
-        <p className="text-xs text-slate-400 mt-2">{new Date(a.createdAt).toLocaleString("ko-KR")}</p>
+        <div className="px-row"><PixelIcon name="ann" size={42}/><div className="min-w-0"><p className="text-sm text-slate-700 whitespace-pre-wrap">{a.text}</p>
+        <p className="text-xs text-slate-400 mt-2">{new Date(a.createdAt).toLocaleString("ko-KR")}</p></div></div>
       </div>
     ))}
   </div>);
@@ -3167,12 +3162,13 @@ function StudentAnn({ann}){
 
 function StudentMat({mat}){
   const [open,setOpen]=useState("");
-  return(<div><SectionTitle ko="📚 학습 자료" en="Materials"/>
+  return(<div><SectionTitle ko="학습 자료" en="Materials"/>
     {mat.length===0?<Empty ko="자료가 없습니다" en="No materials yet"/>:mat.map((m,idx)=>{
       const mid=m.id||String(idx);
       return(
         <div key={mid} className="bg-white rounded-xl mb-2 border border-slate-200">
           <button onClick={()=>setOpen(open===mid?"":mid)} className="w-full flex items-center justify-between px-4 py-3 text-left">
+            <PixelIcon name={open===mid?"matOpen":"mat"} size={36} className="mr-3"/>
             <span className="font-medium text-slate-800 text-sm flex-1 min-w-0 truncate">{m.title}</span>
             {open===mid?<ChevronUp className="w-4 h-4 text-slate-400 flex-shrink-0"/>:<ChevronDown className="w-4 h-4 text-slate-400 flex-shrink-0"/>}
           </button>
@@ -3186,11 +3182,11 @@ function StudentMat({mat}){
 function StudentTB({tb}){
   const koUrl=t=>t.ko||t.koreanUrl||"";
   const enUrl=t=>t.en||t.englishUrl||"";
-  return(<div><SectionTitle ko="📖 수업교재" en="Textbooks"/>
+  return(<div><SectionTitle ko="수업교재" en="Textbooks"/>
     <p className="text-xs text-slate-500 mb-3 italic">세종학당 교재를 다운받으세요 / View or download</p>
     {tb.map(t=>(
       <div key={t.id} className="bg-white rounded-xl p-4 mb-3 border border-slate-200">
-        <div className="flex gap-2 flex-wrap mb-2"><LvBadge lv={t.lv||t.level}/>{(t.sl||t.sejongLevel)&&<span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Sejong {t.sl||t.sejongLevel}</span>}</div>
+        <div className="flex gap-2 flex-wrap items-center mb-2"><PixelIcon name="tb" size={36}/><LvBadge lv={t.lv||t.level}/>{(t.sl||t.sejongLevel)&&<span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Sejong {t.sl||t.sejongLevel}</span>}</div>
         <p className="font-bold text-slate-800 mb-1">{t.title}</p>
         {(t.desc||t.description)&&<p className="text-xs text-slate-500 whitespace-pre-wrap mb-3">{t.desc||t.description}</p>}
         <div className="flex flex-col gap-2">
@@ -3215,14 +3211,14 @@ function StudentVoc({voc}){
     const a=document.createElement("a");a.href=url;a.download=`${s.name}.html`;
     document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);
   };
-  if(!sel)return(<div><SectionTitle ko="📝 단어장" en="Vocabulary"/>
+  if(!sel)return(<div><SectionTitle ko="단어장" en="Vocabulary"/>
     {voc.length===0?<Empty ko="단어장이 없습니다" en="No vocabulary sets yet"/>:voc.map(s=>(
       <div key={s.id} className="bg-white rounded-xl p-4 mb-3 border border-slate-200">
-        <div className="mb-3">
+        <div className="mb-3 px-row"><PixelIcon name="voc" size={48}/><div className="min-w-0">
           <p className="font-bold text-slate-800">{s.name}</p>
           <p className="text-xs text-slate-500">{s.words.length}개 단어</p>
           <p className="text-xs text-slate-400 mt-1 truncate">{s.words.slice(0,4).map(w=>`${w.word} / ${w.meaning}`).join(" · ")}{s.words.length>4&&" ···"}</p>
-        </div>
+        </div></div>
         <div className="flex gap-2 mb-2">
           <button onClick={()=>{setSel(s);setMode("view");}} className="flex-1 bg-indigo-500 text-white py-2.5 rounded-xl text-sm font-medium">📖 보기</button>
           <button onClick={()=>{setSel(s);setMode("practice");}} className="flex-1 border-2 border-indigo-200 text-indigo-600 py-2.5 rounded-xl text-sm font-medium">✏️ 연습</button>
@@ -3330,7 +3326,7 @@ function StudentFlash({data}){
     const selWordCount=decks.filter(d=>selectedIds.includes(d.id)).reduce((s,d)=>s+d.words.length,0);
     return(
       <div className="pb-16">
-        <SectionTitle ko="🎴 플래시카드" en="Flashcards"/>
+        <SectionTitle ko="플래시카드" en="Flashcards"/>
         <button onClick={()=>{setMultiMode(m=>!m);setSelectedIds([]);}} className={`mb-3 px-3 py-2 rounded-xl text-sm font-medium flex items-center gap-1 ${multiMode?"bg-indigo-500 text-white":"bg-indigo-50 text-indigo-600"}`}>
           <Layers className="w-4 h-4"/>{multiMode?"덱 여러 개 선택 중 · Tap to cancel":"여러 덱 합쳐서 학습 · Merge decks"}
         </button>
@@ -3338,7 +3334,7 @@ function StudentFlash({data}){
           const isSel=selectedIds.includes(d.id);
           return(
             <div key={d.id} onClick={()=>multiMode&&toggleSel(d.id)} className={`bg-white rounded-xl p-4 mb-2 border flex items-center justify-between ${multiMode?`cursor-pointer ${isSel?"border-indigo-400 ring-2 ring-indigo-100":"border-slate-200"}`:"border-slate-200"}`}>
-              <div className="flex-1 min-w-0 mr-2"><p className="font-bold text-slate-800 truncate">{d.name}</p><p className="text-xs text-slate-500">{d.words.length}개 단어</p></div>
+              <PixelIcon name="flash" size={42} className="mr-3"/><div className="flex-1 min-w-0 mr-2"><p className="font-bold text-slate-800 truncate">{d.name}</p><p className="text-xs text-slate-500">{d.words.length}개 단어</p></div>
               {multiMode
                 ?<div className={`w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 ${isSel?"bg-indigo-500 border-indigo-500":"border-slate-300"}`}>{isSel&&<CheckCircle className="w-4 h-4 text-white"/>}</div>
                 :<button onClick={()=>openSingle(d)} className="bg-indigo-500 text-white px-3 py-2 rounded-xl text-sm font-medium flex items-center gap-1 ml-1"><Layers className="w-4 h-4"/>시작<span className="text-xs font-normal opacity-70"> · Start</span></button>
