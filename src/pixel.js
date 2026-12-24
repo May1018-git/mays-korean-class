@@ -1,13 +1,13 @@
 import { useEffect, useRef } from "react";
 
 // All pixel art on the site is drawn here from text grids: one letter = one colour, "." = empty.
-const C = {
+export const C = {
   K:"#2b1b47", W:"#ffffff", C:"#ffe9c7", O:"#ff9a3c", D:"#c9601f", Y:"#ffd23f", y:"#e0a020",
   G:"#5cc04f", g:"#2d7d46", B:"#5aa2f0", b:"#2a5aa8", R:"#f0575b", r:"#b8323f", P:"#ff9ec4",
   V:"#9d7fea", v:"#5b3fae", N:"#a8683c", n:"#6b3b23", S:"#ffd3ad", L:"#d5d8ea", l:"#9aa0c0",
   H:"#4a2c3a", T:"#4fc9b4", t:"#24897b",
 };
-const mirror = rows => rows.map(r => r + [...r].reverse().join(""));
+export const mirror = rows => rows.map(r => r + [...r].reverse().join(""));
 
 /* ── CHARACTERS (16×20, last 3 rows are the legs) ─────────────────── */
 export const CHARACTERS = [
@@ -63,7 +63,7 @@ const JAMO = [
   ["..K..","..K..","..KKK","..K..","..K.."], // ㅏ
 ];
 
-const grid = (ctx, rows, x, y, s = 1) => {
+export const grid = (ctx, rows, x, y, s = 1) => {
   for (let j = 0; j < rows.length; j++) for (let i = 0; i < rows[j].length; i++) {
     const c = C[rows[j][i]];
     if (c) { ctx.fillStyle = c; ctx.fillRect(x + i * s, y + j * s, s, s); }
