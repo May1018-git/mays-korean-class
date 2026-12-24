@@ -29,9 +29,9 @@ export function Dialog({ who, whoEn, voice, img, lines, onDone, last = "좋아�
 
 export function Learn({ place, onDone }) {
   const [i, setI] = useState(0), w = place.words[i], end = i === place.words.length - 1;
-  useEffect(() => { speak(w[0]); }, [w]);
+  useEffect(() => { speak(w[0], false, place.voice); }, [w, place]);
   return <Panel title="새 단어" sub={`New words · ${i + 1} / ${place.words.length}`}>
-    <div className="sq-card"><p className="ko" lang="ko">{w[0]}</p><p className="en" lang="en">{w[1]}</p><Say text={w[0]} /></div>
+    <div className="sq-card"><p className="ko" lang="ko">{w[0]}</p><p className="en" lang="en">{w[1]}</p><Say text={w[0]} voice={place.voice} /></div>
     <div className="sq-dots" aria-hidden="true">{place.words.map((_, k) => <i key={k} className={k <= i ? "on" : ""} />)}</div>
     <div className="sq-act"><button className="px-btn small ghost" disabled={!i} onClick={() => setI(i - 1)}>이전 / Back</button><button className="px-btn small" onClick={() => end ? onDone() : setI(i + 1)}>{end ? "다 외웠어요 / Done" : "다음 / Next"}</button></div></Panel>;
 }

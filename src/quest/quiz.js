@@ -19,13 +19,15 @@ const quality = v => { const n = v.name + " " + v.voiceURI; return (/natural|neu
 const isMale = v => MALE.test(v.name + " " + v.voiceURI);
 const koVoices = () => (window.speechSynthesis?.getVoices() || []).filter(v => /^ko/i.test(v.lang)).sort((a, b) => quality(b) - quality(a));
 const pickVoice = sex => { const all = koVoices(), own = all.find(v => isMale(v) === (sex === "m") && quality(v) >= 0), v = own || all[0]; return { v, shift: own || !v ? 1 : sex === "m" ? .65 : 1.35 }; };
-export const wordVoice = { get v() { try { return localStorage.getItem("mkc:voice") === "m" ? "m" : "f"; } catch { return "f"; } }, set v(x) { try { localStorage.setItem("mkc:voice", x); } catch { /* fine */ } } };
+// The player's character has a voice too: it reads the words and sentences the player says.
+const HERO = { tiger:{ sex:"m", pitch:1.05 }, hanbok:{ sex:"f", pitch:1.08 }, dokkaebi:{ sex:"m", pitch:.92 }, gimbap:{ sex:"f" }, seonbi:{ sex:"m" } };
+let heroVoice = HERO.tiger; export const setHeroVoice = id => { heroVoice = HERO[id] || HERO.tiger; };
 export const canSpeak = () => !mute.v && koVoices().length > 0;
-// who: { sex:"f"|"m", pitch, rate }. Without it, the voice chosen on the start screen reads.
-export const speak = (t, force, who) => {
+// who: { sex:"f"|"m", pitch, rate }. Without it, the player's own character speaks.
+export const speak = (t, force, who = heroVoice) => {
   if ((mute.v && !force) || !window.speechSynthesis) return;
-  const { v, shift } = pickVoice(who?.sex || wordVoice.v), u = new SpeechSynthesisUtterance(t); u.lang = "ko-KR"; if (v) u.voice = v;
-  u.pitch = Math.max(.62, Math.min(1.6, shift * (who?.pitch || 1))); u.rate = (who?.rate || 1) * (/\s/.test(t) ? .97 : .88); // single words a little slower than sentences
+  const { v, shift } = pickVoice(who.sex), u = new SpeechSynthesisUtterance(t); u.lang = "ko-KR"; if (v) u.voice = v;
+  u.pitch = Math.max(.62, Math.min(1.6, shift * (who.pitch || 1))); u.rate = (who.rate || 1) * (/\s/.test(t) ? .97 : .88); // single words a little slower than sentences
   window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
 };
 export const hush = () => window.speechSynthesis?.cancel();

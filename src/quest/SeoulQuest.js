@@ -5,7 +5,7 @@ import { setFont } from "./art";
 import { STATIONS, NPC_AT, AREAS } from "./world";
 import { PLACES, LEVELS, SYLLABLES, ITEMS, levelOf, maxHp, placeOf } from "./content";
 import { SaveFile, newSave } from "./save";
-import { shuffle, sfx, speak, mute, wordVoice } from "./quiz";
+import { shuffle, sfx, speak, mute, setHeroVoice } from "./quiz";
 import { PixelChar, PixelIcon, PixelScene, seasonNow } from "../pixel";
 import { Panel, Dialog, Learn, Choose, Order, Battle, Rush, CityMap, WordBook, Bag, Shop, directionTo } from "./panels";
 
@@ -107,6 +107,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
 
   /* engine */
   useEffect(() => {
+    setHeroVoice(avatar);
     const on = {
       near: setNear, foe: f => { if (uiRef.current) return; sfx("start"); uiRef.current = "battle"; eng.current.paused = true; setUi({ k:"battle", foe:f }); },
       area: a => { if (!a) return; const p = placeOf(a); setBanner({ ko: p.ko, en: p.en }); setTimeout(() => setBanner(b => b?.ko === p.ko ? null : b), 2600); save(c => ({ seen: [...new Set([...c.seen, a])] })); const m = missionRef.current; if (m?.type === "travel" && m.place === a) finishRef.current(true); },
@@ -163,7 +164,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
     {ui?.k === "battle" && <Battle foe={ui.foe} save={s} heroId={avatar} timed={!s.calm} onEnd={endBattle} onWord={word} onHint={() => save(c => ({ bag: { ...c.bag, hint: c.bag.hint - 1 } }))} />}
     {ui?.k === "rush" && <Rush save={s} place={ui.place} onWord={word} onEnd={n => { eng.current.callMagpie(false); save(c => ({ missions: c.missions + 1 })); reward(n * 6, n * 5, true); close(); }} />}
     {ui?.k === "offer" && <Panel title="까치가 미션을 가져왔어요!" sub="Random mission"><div className="sq-offer"><p className="sq-q">{{ rush:"다섯 문제를 풀어 볼래요?", travel:`${placeOf(ui.m.place).ko}에 가 볼래요?`, find:"숨은 말을 찾아 볼래요?", ambush:"힘센 도깨비가 나타났어요! 싸울래요?" }[ui.m.type]}</p><p className="sq-qen">{{ rush:"A quick quiz: five questions", travel:"Reach this place before time runs out", find:"Find one word crystal hidden near you", ambush:"A strong goblin wants to fight. Double rewards!" }[ui.m.type]}</p></div><div className="sq-act"><button className="px-btn small ghost" onClick={() => { eng.current.callMagpie(false); close(); }}>다음에요 / Later</button><button className="px-btn small" onClick={() => accept(ui.m)}>좋아요 / Accept</button></div></Panel>}
-    {ui?.k === "map" && <CityMap save={s} goal={goal} travel={ui.travel} pos={[eng.current.p.x / 16, eng.current.p.y / 16]} onClose={close} onTravel={id => { const [x, y] = STATIONS[id]; eng.current.go(x, y + 1.4); speak(`이번 역은 ${placeOf(id).ko}, ${placeOf(id).ko}역입니다.`); save({}, true); close(); say(`이번 역은 ${placeOf(id).ko}역입니다. / This stop is ${placeOf(id).en}.`); }} />}
+    {ui?.k === "map" && <CityMap save={s} goal={goal} travel={ui.travel} pos={[eng.current.p.x / 16, eng.current.p.y / 16]} onClose={close} onTravel={id => { const [x, y] = STATIONS[id]; eng.current.go(x, y + 1.4); speak(`이번 역은 ${placeOf(id).ko}, ${placeOf(id).ko}역입니다.`, false, { sex:"f" }); save({}, true); close(); say(`이번 역은 ${placeOf(id).ko}역입니다. / This stop is ${placeOf(id).en}.`); }} />}
     {ui?.k === "book" && <WordBook save={s} onClose={close} />}
     {ui?.k === "bag" && <Bag save={s} hpMax={hpMax} onClose={close} onUse={k => save(c => ({ hp: Math.min(hpMax, c.hp + ITEMS[k].heal), bag: { ...c.bag, [k]: c.bag[k] - 1 } }), true)} />}
     {ui?.k === "shop" && <Shop save={s} onClose={close} onBuy={k => { sfx("pick"); save(c => ({ coins: c.coins - ITEMS[k].price, bag: { ...c.bag, [k]: (c.bag[k] || 0) + 1 } }), true); }} />}
@@ -174,7 +175,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
 }
 
 export default function SeoulQuest({ who, avatar }) {
-  const [state, setState] = useState(null), [playing, setPlaying] = useState(null), [status, setStatus] = useState(""), [level, setLevel] = useState("초급"), [calm, setCalm] = useState(false), [voice, setVoice] = useState(wordVoice.v), [fresh, setFresh] = useState(false), [busy, setBusy] = useState(false);
+  const [state, setState] = useState(null), [playing, setPlaying] = useState(null), [status, setStatus] = useState(""), [level, setLevel] = useState("초급"), [calm, setCalm] = useState(false), [fresh, setFresh] = useState(false), [busy, setBusy] = useState(false);
   const file = useRef(null);
   const load = useCallback(async () => { setState(null); setPlaying(null); setStatus(""); file.current = new SaveFile(who, setStatus); const r = await file.current.load(); setState(r); if (r.save) { setLevel(r.save.level); setCalm(!!r.save.calm); } return r; }, [who]);
   useEffect(() => { load(); }, [load]);
@@ -190,7 +191,6 @@ export default function SeoulQuest({ who, avatar }) {
           {on && <div className="sq-old"><b>레벨 {levelOf(old.xp).l}</b> · 글자 {old.syl.length}/7 · 단어 {Object.keys(old.words).length}개<small>{areaAt(old.x, old.y) ? `${placeOf(areaAt(old.x, old.y)).ko}에서 저장` : "서울 거리에서 저장"} · {new Date(old.at).toLocaleString("ko-KR", { month:"long", day:"numeric", hour:"2-digit", minute:"2-digit" })}</small></div>}
           {fresh && <p className="sq-note">지금 기록이 지워지고 처음부터 시작해요. / This replaces your saved progress.</p>}
           <fieldset><legend>난이도 / Level</legend>{LEVELS.map(l => <label key={l.id} className={level === l.id ? "on" : ""}><input type="radio" name="sq-level" className="px-sr" checked={level === l.id} onChange={() => setLevel(l.id)} /><b>{l.id}</b><small>{l.en}</small></label>)}</fieldset><p className="sq-sub">{LEVELS.find(l => l.id === level).sub}<small>{LEVELS.find(l => l.id === level).subEn}</small></p>
-          <fieldset className="two"><legend>단어를 읽는 목소리 / Word voice</legend>{[["f", "여자", "Female"], ["m", "남자", "Male"]].map(([k, ko, en]) => <label key={k} className={voice === k ? "on" : ""}><input type="radio" name="sq-voice" className="px-sr" checked={voice === k} onChange={() => { wordVoice.v = k; setVoice(k); speak("안녕하세요! 같이 한국어를 공부해요.", true); }} /><b>{ko}</b><small>{en}</small></label>)}</fieldset>
           <label className="sq-only"><input type="checkbox" checked={calm} onChange={e => setCalm(e.target.checked)} /> 시간 제한 없이 싸우기 / No battle timer</label>
           <button className="px-btn" disabled={busy} onClick={start}>{busy ? "서울을 그리는 중… / Loading" : on ? "이어하기 / Continue" : "모험 시작 / Start"}</button>
           {old && <button className="sq-link" onClick={() => setFresh(!fresh)}>{fresh ? "취소하고 이어하기 / Keep my save" : "처음부터 다시 / Start over"}</button>}</>}
