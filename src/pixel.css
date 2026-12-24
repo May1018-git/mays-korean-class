@@ -168,3 +168,9 @@
   .an-people > div { grid-template-columns: 78px minmax(0, 1fr) 106px; gap: 8px; } .an-rev > div { grid-template-columns: 34px minmax(0, 1fr) 62px 62px; gap: 6px; font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) { .px-title-word span, .px-banner-text, .px-bubble, .px-char.on::before, .db-tile:hover .px-art { animation: none; } }
+
+/* NEW sticker on a menu item */
+.px-new { display: inline-block; margin-left: 8px; padding: 2px 5px 1px; background: #d42a45; color: #fff; border: 2px solid #1b1030; border-radius: 4px; font: 700 12px/1.1 var(--px); vertical-align: middle; animation: px-new 1.6s steps(2) infinite; }
+.db-mob-ni { position: relative; } .db-mob-ni:first-child { order: -2; } .db-mob-ni.is-new { order: -1; } /* phones: next to Home, so it is seen without scrolling */ .db-mob-ni .px-new { position: absolute; top: 1px; left: 50%; margin-left: 3px; }
+@keyframes px-new { 50% { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .px-new { animation: none; } }

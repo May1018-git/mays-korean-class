@@ -1665,7 +1665,7 @@ function TeacherApp({user,data,save,onLogout,avatar,avatars,onAvatar}){
     {id:"voc",     ko:"단어장",      en:"Vocab"},
     {id:"flash",   ko:"플래시카드",  en:"Flashcards"},
     {id:"ann",     ko:"공지",        en:"Notice"},
-    {id:"game",    ko:"게임",         en:"Game"},
+    {id:"game",    ko:"게임",         en:"Game",isNew:true},
     {id:"students",ko:"승인/관리",   en:"Students",   badge:pending||null},
   ];
   const cur=navItems.find(i=>i.id===tab)||navItems[0];
@@ -1692,7 +1692,7 @@ function TeacherApp({user,data,save,onLogout,avatar,avatars,onAvatar}){
           {navItems.map(item=>(
             <button key={item.id} onClick={()=>setTab(item.id)} className={`db-nav-item${tab===item.id?" active":""}`}>
               <PixelIcon name={item.id} size={24} className="db-nav-icon"/>
-              <span className="db-nav-ko">{item.ko}</span>
+              <span className="db-nav-ko">{item.ko}{item.isNew&&<i className="px-new">NEW</i>}</span>
               {item.badge?<span className="db-nav-badge">{item.badge}</span>:<span className="db-nav-en">{item.en}</span>}
             </button>
           ))}
@@ -1734,9 +1734,10 @@ function TeacherApp({user,data,save,onLogout,avatar,avatars,onAvatar}){
       </main>
       <nav className="db-mob-nav">
         {navItems.map(item=>(
-          <button key={item.id} onClick={()=>setTab(item.id)} className={`db-mob-ni${tab===item.id?" active":""}`}>
+          <button key={item.id} onClick={()=>setTab(item.id)} className={`db-mob-ni${tab===item.id?" active":""}${item.isNew?" is-new":""}`}>
             <PixelIcon name={item.id} size={24} className="db-mob-ni-icon"/>
             <span className="db-mob-ni-label">{item.ko}</span>
+            {item.isNew&&<i className="px-new">NEW</i>}
           </button>
         ))}
       </nav>
@@ -1761,7 +1762,7 @@ function StudentApp({user,data,onLogout,avatar,onAvatar}){
     {id:"tb",    ko:"수업교재",   en:"Textbook"},
     {id:"voc",   ko:"단어장",     en:"Vocab"},
     {id:"flash", ko:"플래시카드", en:"Flashcards"},
-    {id:"game",  ko:"게임",       en:"Game"},
+    {id:"game",  ko:"게임",       en:"Game",isNew:true},
   ];
   const cur=navItems.find(i=>i.id===tab)||navItems[0];
   return(
@@ -1777,7 +1778,7 @@ function StudentApp({user,data,onLogout,avatar,onAvatar}){
           {navItems.map(item=>(
             <button key={item.id} onClick={()=>setTab(item.id)} className={`db-nav-item${tab===item.id?" active":""}`}>
               <PixelIcon name={item.id} size={24} className="db-nav-icon"/>
-              <span className="db-nav-ko">{item.ko}</span>
+              <span className="db-nav-ko">{item.ko}{item.isNew&&<i className="px-new">NEW</i>}</span>
               <span className="db-nav-en">{item.en}</span>
             </button>
           ))}
@@ -1815,9 +1816,10 @@ function StudentApp({user,data,onLogout,avatar,onAvatar}){
       </main>
       <nav className="db-mob-nav">
         {navItems.map(item=>(
-          <button key={item.id} onClick={()=>setTab(item.id)} className={`db-mob-ni${tab===item.id?" active":""}`}>
+          <button key={item.id} onClick={()=>setTab(item.id)} className={`db-mob-ni${tab===item.id?" active":""}${item.isNew?" is-new":""}`}>
             <PixelIcon name={item.id} size={24} className="db-mob-ni-icon"/>
             <span className="db-mob-ni-label">{item.ko}</span>
+            {item.isNew&&<i className="px-new">NEW</i>}
           </button>
         ))}
       </nav>
