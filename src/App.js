@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { lazy, Suspense, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import "./dashboard.css";
 import "./pixel.css";
 import { db } from "./firebase";
@@ -1581,12 +1581,9 @@ export default function App() {
   </>);
 }
 
-function GameTab(){
-  return(
-    <div style={{position:'relative',width:'100%',height:'calc(100vh - 120px)',borderRadius:16,overflow:'hidden',background:'var(--db-card)'}}>
-      <iframe src="/games/hangulwordcatcher.html" style={{width:'100%',height:'100%',border:'none'}} title="한글 단어 떨어지기"/>
-    </div>
-  );
+const SeoulQuest=lazy(()=>import("./quest/SeoulQuest"));
+function GameTab({who,avatar}){
+  return <Suspense fallback={<p className="px-note">게임을 불러오는 중…</p>}><SeoulQuest who={who} avatar={avatar}/></Suspense>;
 }
 
 const canNotify = () => typeof window!=="undefined" && "Notification" in window;
@@ -1732,7 +1729,7 @@ function TeacherApp({user,data,save,onLogout,avatar,avatars,onAvatar}){
           {tab==="flash"    &&<TeacherFlash data={data} save={save}/>}
           {tab==="ann"      &&<TeacherAnn data={data} save={save}/>}
           {tab==="preply"   &&<TeacherPreply data={data} save={save}/>}
-          {tab==="game"     &&<GameTab/>}
+          {tab==="game"     &&<GameTab who={avatarKey(user)} avatar={avatar}/>}
         </div>
       </main>
       <nav className="db-mob-nav">
@@ -1813,7 +1810,7 @@ function StudentApp({user,data,onLogout,avatar,onAvatar}){
           {tab==="tb"    &&<StudentTB tb={data.tb}/>}
           {tab==="voc"   &&<StudentVoc voc={data.voc}/>}
           {tab==="flash" &&<StudentFlash data={data}/>}
-          {tab==="game"  &&<GameTab/>}
+          {tab==="game"  &&<GameTab who={avatarKey(user)} avatar={avatar}/>}
         </div>
       </main>
       <nav className="db-mob-nav">
