@@ -5,7 +5,7 @@ import { setFont } from "./art";
 import { STATIONS, NPC_AT, AREAS } from "./world";
 import { PLACES, LEVELS, SYLLABLES, ITEMS, levelOf, maxHp, placeOf } from "./content";
 import { SaveFile, newSave } from "./save";
-import { shuffle, sfx, speak, mute } from "./quiz";
+import { shuffle, sfx, speak, mute, wordVoice } from "./quiz";
 import { PixelChar, PixelIcon, PixelScene, seasonNow } from "../pixel";
 import { Panel, Dialog, Learn, Choose, Order, Battle, Rush, CityMap, WordBook, Bag, Shop, directionTo } from "./panels";
 
@@ -44,7 +44,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
 
   /* quest flow */
   const runStep = id => {
-    const c = live.current, p = placeOf(id), q = c.q[id], st = p.steps[q.s], face = eng.current.npcs.find(n => n.id === id).img, talk = (lines, onDone, last) => setUi({ k:"talk", who:p.who, whoEn:p.whoEn, img:face, lines, onDone, last });
+    const c = live.current, p = placeOf(id), q = c.q[id], st = p.steps[q.s], face = eng.current.npcs.find(n => n.id === id).img, talk = (lines, onDone, last) => setUi({ k:"talk", who:p.who, whoEn:p.whoEn, voice:p.voice, img:face, lines, onDone, last });
     if (!st) { // finished
       quest(id, { done: true }); if (p.final) { save({ done: true }, true); setUi({ k:"ending" }); return; }
       save(v => ({ syl: [...new Set([...v.syl, p.syl])], cur: null }), true); sfx("win");
@@ -62,7 +62,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
     else talk([[`${p.ko}에 있는 글자 도깨비를 ${goalN - have}마리 이겨 주세요.`, `Defeat ${goalN - have} letter goblin${goalN - have > 1 ? "s" : ""} in this area. Walk into one to start.`]], () => setUi(null));
   };
   const meet = id => {
-    const c = live.current, p = placeOf(id), face = eng.current.npcs.find(n => n.id === id).img, q = c.q[id], base = { k:"talk", who:p.who, whoEn:p.whoEn, img:face };
+    const c = live.current, p = placeOf(id), face = eng.current.npcs.find(n => n.id === id).img, q = c.q[id], base = { k:"talk", who:p.who, whoEn:p.whoEn, voice:p.voice, img:face };
     if (q?.done) { const [ko, en] = p.order[c.level] || ["서울에서 또 만나요!","See you in Seoul again!"]; setUi({ ...base, lines:[["다시 왔네요! 이 문장 기억해요?","You're back! Do you remember this sentence?"],[ko, en]], onDone:() => setUi(null) }); return; }
     if (p.final && c.syl.length < 7) { setUi({ ...base, lines:p.locked, onDone:() => setUi(null) }); return; }
     if (!q) { setUi({ ...base, lines:p.intro, last:"도와줄게요! / I'll help", onDone:() => { quest(id, { s:0, n:0, got:[] }, true); runStep(id); } }); return; }
@@ -71,7 +71,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
   const act = () => {
     const n = near; if (!n || uiRef.current) return; const c = live.current;
     if (n.kind === "npc") meet(n.o.id);
-    else if (n.kind === "folk") { setUi({ k:"talk", who:"서울 사람", whoEn:"Seoulite", img:n.o.img, lines:[n.o.say], onDone:() => setUi(null) }); }
+    else if (n.kind === "folk") { setUi({ k:"talk", who:"서울 사람", whoEn:"Seoulite", voice:n.o.voice, img:n.o.img, lines:[n.o.say], onDone:() => setUi(null) }); }
     else if (n.kind === "station") { const id = n.o.id; save(v => ({ seen: [...new Set([...v.seen, id])], hp: maxHp(levelOf(v.xp).l) }), true); setUi({ k:"map", travel:true }); if (c.hp < hpMax) say("역에서 쉬었어요. 하트가 모두 찼어요. / Hearts restored"); }
     else if (n.kind === "shop") setUi({ k:"shop" });
     else if (n.kind === "arcade") setUi({ k:"arcade" });
@@ -174,7 +174,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
 }
 
 export default function SeoulQuest({ who, avatar }) {
-  const [state, setState] = useState(null), [playing, setPlaying] = useState(null), [status, setStatus] = useState(""), [level, setLevel] = useState("초급"), [calm, setCalm] = useState(false), [fresh, setFresh] = useState(false), [busy, setBusy] = useState(false);
+  const [state, setState] = useState(null), [playing, setPlaying] = useState(null), [status, setStatus] = useState(""), [level, setLevel] = useState("초급"), [calm, setCalm] = useState(false), [voice, setVoice] = useState(wordVoice.v), [fresh, setFresh] = useState(false), [busy, setBusy] = useState(false);
   const file = useRef(null);
   const load = useCallback(async () => { setState(null); setPlaying(null); setStatus(""); file.current = new SaveFile(who, setStatus); const r = await file.current.load(); setState(r); if (r.save) { setLevel(r.save.level); setCalm(!!r.save.calm); } return r; }, [who]);
   useEffect(() => { load(); }, [load]);
@@ -190,6 +190,7 @@ export default function SeoulQuest({ who, avatar }) {
           {on && <div className="sq-old"><b>레벨 {levelOf(old.xp).l}</b> · 글자 {old.syl.length}/7 · 단어 {Object.keys(old.words).length}개<small>{areaAt(old.x, old.y) ? `${placeOf(areaAt(old.x, old.y)).ko}에서 저장` : "서울 거리에서 저장"} · {new Date(old.at).toLocaleString("ko-KR", { month:"long", day:"numeric", hour:"2-digit", minute:"2-digit" })}</small></div>}
           {fresh && <p className="sq-note">지금 기록이 지워지고 처음부터 시작해요. / This replaces your saved progress.</p>}
           <fieldset><legend>난이도 / Level</legend>{LEVELS.map(l => <label key={l.id} className={level === l.id ? "on" : ""}><input type="radio" name="sq-level" className="px-sr" checked={level === l.id} onChange={() => setLevel(l.id)} /><b>{l.id}</b><small>{l.en}</small></label>)}</fieldset><p className="sq-sub">{LEVELS.find(l => l.id === level).sub}<small>{LEVELS.find(l => l.id === level).subEn}</small></p>
+          <fieldset className="two"><legend>단어를 읽는 목소리 / Word voice</legend>{[["f", "여자", "Female"], ["m", "남자", "Male"]].map(([k, ko, en]) => <label key={k} className={voice === k ? "on" : ""}><input type="radio" name="sq-voice" className="px-sr" checked={voice === k} onChange={() => { wordVoice.v = k; setVoice(k); speak("안녕하세요! 같이 한국어를 공부해요.", true); }} /><b>{ko}</b><small>{en}</small></label>)}</fieldset>
           <label className="sq-only"><input type="checkbox" checked={calm} onChange={e => setCalm(e.target.checked)} /> 시간 제한 없이 싸우기 / No battle timer</label>
           <button className="px-btn" disabled={busy} onClick={start}>{busy ? "서울을 그리는 중… / Loading" : on ? "이어하기 / Continue" : "모험 시작 / Start"}</button>
           {old && <button className="sq-link" onClick={() => setFresh(!fresh)}>{fresh ? "취소하고 이어하기 / Keep my save" : "처음부터 다시 / Start over"}</button>}</>}

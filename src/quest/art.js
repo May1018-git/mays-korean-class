@@ -117,6 +117,7 @@ const small = {
 
 /* ── PEOPLE & CREATURES (walk sheets: down, up, side × 3 poses) ───── */
 const HUMAN = mirror(["........","...KKKKK","..KHHHHH",".KHHHHHH",".KHHHHHS",".KHHHSSS",".KHSSSSS",".KHSSKSS",".KHSSKSS",".KHPSSSS","..KSSSSr","...KKSSS","..KTTTTU",".KTTTTTU",".KSKTTTT","..KKBBBB","...KBBBB"]);
+const LONG = HUMAN.map((r, y) => y < 9 || y > 13 ? r : mirror([[".KHPSSSS", ".KHSSSSr", ".KHHKSSS", ".KHTTTTU", ".KHTTTTU"][y - 9]])[0]);
 const FACE = new Set(["S", "K", "P", "r", "R", "W", "n"]);
 function sheet(rows, pal, leg, extra = [], opt = {}) {
   const W = 20, H = 24, c = cv(W * 3, H * 3), g = c.getContext("2d");
@@ -129,7 +130,7 @@ function sheet(rows, pal, leg, extra = [], opt = {}) {
   return c;
 }
 const heroSheet = id => { const ch = characterOf(id), o = { tiger:{ back:"O", face:"O" }, hanbok:{ back:"H" }, dokkaebi:{ back:"R", face:"T" }, gimbap:{ back:"K", face:"W" }, seonbi:{ back:"H" } }[ch.id]; return sheet(ch.body, C, ch.leg, ch.extra, o); };
-export const person = (hair, top, bottom, opt = {}) => sheet(HUMAN, { ...C, S: opt.skin || "#ffd3ad", H: hair, T: top, U: opt.trim || lite(top, .5), B: bottom, r: "#c2504f", h: opt.hat || INK }, opt.leg || "n", opt.hat ? [[3, 0, 10, 4, "h"], [opt.brim ? 0 : 2, 4, opt.brim ? 16 : 12, 1, "h"]] : [], { allSides: 1 });
+export const person = (hair, top, bottom, opt = {}) => sheet(opt.long ? LONG : HUMAN, { ...C, S: opt.skin || "#ffd3ad", H: hair, T: top, U: opt.trim || lite(top, .5), B: bottom, r: "#c2504f", h: opt.hat || INK }, opt.leg || "n", opt.hat ? [[3, 0, 10, 4, "h"], [opt.brim ? 0 : 2, 4, opt.brim ? 16 : 12, 1, "h"]] : [], { allSides: 1 });
 // Letter goblins: a round body with one horn and a jamo on the belly
 const GOB = mirror(["........","......KK",".....KYY",".....KYY","...KKKKK","..KAAAAA",".KAAAAAA",".KAWWAAA","KAAWKAAA","KAAWKAAA","KAAAAAAA","KAAAAAAA","KAAAACCC",".KAACCCC",".KAACCCC","..KAACCC","...KKKKK"]);
 const JAMO = { "ㄱ":["KKKK","...K","...K","...K"], "ㄴ":["K...","K...","K...","KKKK"], "ㅁ":["KKKK","K..K","K..K","KKKK"], "ㅅ":[".K..",".KK.","K..K","K..K"], "ㅎ":[".KK.","KKKK","K..K",".KK."], "ㅇ":[".KK.","K..K","K..K",".KK."] };

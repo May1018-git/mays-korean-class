@@ -14,7 +14,7 @@ export const areaAt = (x, y) => Object.keys(AREAS).find(k => { const [a, b, c, d
 
 const NPC_LOOK = {
   palace:() => person("#2b1b47", "#c8433e", "#2a5aa8", { trim:"#ffd23f", hat:"#2b1b47", brim:1 }), bukchon:() => person("#c9c4cf", "#e7a4bd", "#7d6bb5", { trim:"#ffffff" }), hongdae:() => person("#e0862a", "#2b1b47", "#5aa2f0", { trim:"#ffd23f" }),
-  market:() => person("#3a2540", "#fff3e0", "#e24b44", { trim:"#e24b44", hat:"#ffffff" }), myeongdong:() => person("#7a4a2c", "#f3a7c2", "#3a2a5e"), hangang:() => person("#4a2c3a", "#45c07a", "#2b3350", { trim:"#ffd23f", hat:"#f0575b" }), gangnam:() => person("#241a36", "#3c4a6b", "#2b3350", { trim:"#ffffff" }), namsan:() => person("#5b3524", "#2f8f83", "#24446b", { trim:"#ffd23f" }),
+  market:() => person("#3a2540", "#fff3e0", "#e24b44", { trim:"#e24b44", hat:"#ffffff", long:1 }), myeongdong:() => person("#7a4a2c", "#f3a7c2", "#3a2a5e", { long:1 }), hangang:() => person("#4a2c3a", "#45c07a", "#2b3350", { trim:"#ffd23f", hat:"#f0575b" }), gangnam:() => person("#241a36", "#3c4a6b", "#2b3350", { trim:"#ffffff" }), namsan:() => person("#5b3524", "#2f8f83", "#24446b", { trim:"#ffd23f", long:1 }),
 };
 
 export class Engine {
@@ -25,14 +25,14 @@ export class Engine {
     if (this.hit(this.p.x, this.p.y)) this.unstick();
     this.npcs = PLACES.map(p => ({ id: p.id, x: NPC_AT[p.id][0] * T, y: NPC_AT[p.id][1] * T, img: NPC_LOOK[p.id](), name: p.who }));
     const cols = ["#f0575b", "#5aa2f0", "#ffd23f", "#45c07a", "#a673ea", "#ff9a3c", "#4fc9b4", "#f3a7c2"], hair = ["#3a2540", "#5b3524", "#241a36", "#8a5a38", "#c98a3c"];
-    this.folk = Object.keys(AREAS).flatMap((a, i) => [0, 1, 2].map(j => { const at = this.spot(a); return at && { ...at, img: person(hair[(i + j * 2) % 5], cols[(i * 3 + j) % 8], ["#2a5aa8", "#3a2a5e", "#7a4a2c"][j]), say: CITIZENS[(i * 3 + j) % CITIZENS.length], area: a, vx: 0, vy: 0, wait: j, d: 0, f: 1, walk: 0 }; })).filter(Boolean);
+    this.folk = Object.keys(AREAS).flatMap((a, i) => [0, 1, 2].map(j => { const at = this.spot(a); return at && { ...at, img: person(hair[(i + j * 2) % 5], cols[(i * 3 + j) % 8], ["#2a5aa8", "#3a2a5e", "#7a4a2c"][j], { long:(i + j) % 2 }), voice:{ sex:(i + j) % 2 ? "f" : "m", pitch:.92 + ((i * 3 + j) % 4) * .06 }, say: CITIZENS[(i * 3 + j) % CITIZENS.length], area: a, vx: 0, vy: 0, wait: j, d: 0, f: 1, walk: 0 }; })).filter(Boolean);
     this.foes = []; Object.keys(AREAS).forEach(a => { for (let i = 0; i < 4; i++) this.addFoe(a); });
     this.ro = new ResizeObserver(() => this.fit()); this.ro.observe(canvas.parentElement); this.fit();
     let last = performance.now(); const loop = now => { this.raf = requestAnimationFrame(loop); const dt = Math.min(.05, (now - last) / 1000); last = now; if (!this.paused) this.step(dt); this.draw(); }; this.raf = requestAnimationFrame(loop);
   }
   destroy() { cancelAnimationFrame(this.raf); this.ro.disconnect(); }
   fit() {
-    const r = this.cv.parentElement.getBoundingClientRect(), s = this.s = r.width < 700 ? 2 : r.width > 1700 ? 4 : 3, dpr = Math.min(2, window.devicePixelRatio || 1);
+    const r = this.cv.parentElement.getBoundingClientRect(), real = window.devicePixelRatio || 1, dpr = Math.min(2, real), s = this.s = r.width < 700 ? Math.max(1, Math.round(1.5 * real) / real) : r.width > 1700 ? 3 : 2; // whole device pixels keep the art crisp
     this.vw = Math.max(1, Math.ceil(r.width / s)); this.vh = Math.max(1, Math.ceil(r.height / s)); this.cv.width = this.vw; this.cv.height = this.vh; this.cv.style.width = this.vw * s + "px"; this.cv.style.height = this.vh * s + "px";
     this.lb.width = r.width * dpr; this.lb.height = r.height * dpr; this.lb.style.width = r.width + "px"; this.lb.style.height = r.height + "px"; this.dpr = dpr;
   }
