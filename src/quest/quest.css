@@ -53,6 +53,7 @@
 .sq button:focus-visible, .sq-link:focus-visible { outline: 3px solid #1c6fd6; outline-offset: 2px; }
 
 @media (max-width: 700px) {
+  .sq-banner { top: 33%; }
   .sq-top { flex-wrap: wrap; } .sq-menu { width: 100%; order: -1; justify-content: space-between; gap: 4px; } .sq-menu button { min-width: 0; flex: 1; min-height: 48px; padding: 2px; font-size: 12px; } .sq-stat { padding: 5px 9px; } .sq-stat p { margin-top: 3px; } .sq-hearts svg { width: 17px; height: 16px; }
   .sq-quest { top: calc(133px + env(safe-area-inset-top, 0px)); width: min(228px, 64vw); padding: 6px 10px; font-size: 14px; } .sq-quest small { font-size: 13px; }
   .sq-do { left: auto; right: 14px; transform: none; max-width: 48vw; font-size: 16px; padding: 4px 14px; } .sq-do:active { transform: translateY(3px); } .sq-save { left: 50%; right: auto; transform: translateX(-50%); bottom: 6px; } .sq-toast { bottom: 178px; font-size: 15px; }

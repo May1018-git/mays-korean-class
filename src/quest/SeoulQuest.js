@@ -5,7 +5,7 @@ import { setFont } from "./art";
 import { STATIONS, NPC_AT, AREAS } from "./world";
 import { PLACES, LEVELS, SYLLABLES, ITEMS, levelOf, maxHp, placeOf } from "./content";
 import { SaveFile, newSave } from "./save";
-import { shuffle, sfx, speak, mute } from "./quiz";
+import { shuffle, sfx, speak, mute, setHeroVoice } from "./quiz";
 import { PixelChar, PixelIcon, PixelScene, seasonNow } from "../pixel";
 import { Panel, Dialog, Learn, Choose, Order, Battle, Rush, CityMap, WordBook, Bag, Shop, directionTo } from "./panels";
 
@@ -44,7 +44,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
 
   /* quest flow */
   const runStep = id => {
-    const c = live.current, p = placeOf(id), q = c.q[id], st = p.steps[q.s], face = eng.current.npcs.find(n => n.id === id).img, talk = (lines, onDone, last) => setUi({ k:"talk", who:p.who, whoEn:p.whoEn, img:face, lines, onDone, last });
+    const c = live.current, p = placeOf(id), q = c.q[id], st = p.steps[q.s], face = eng.current.npcs.find(n => n.id === id).img, talk = (lines, onDone, last) => setUi({ k:"talk", who:p.who, whoEn:p.whoEn, voice:p.voice, img:face, lines, onDone, last });
     if (!st) { // finished
       quest(id, { done: true }); if (p.final) { save({ done: true }, true); setUi({ k:"ending" }); return; }
       save(v => ({ syl: [...new Set([...v.syl, p.syl])], cur: null }), true); sfx("win");
@@ -62,7 +62,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
     else talk([[`${p.ko}에 있는 글자 도깨비를 ${goalN - have}마리 이겨 주세요.`, `Defeat ${goalN - have} letter goblin${goalN - have > 1 ? "s" : ""} in this area. Walk into one to start.`]], () => setUi(null));
   };
   const meet = id => {
-    const c = live.current, p = placeOf(id), face = eng.current.npcs.find(n => n.id === id).img, q = c.q[id], base = { k:"talk", who:p.who, whoEn:p.whoEn, img:face };
+    const c = live.current, p = placeOf(id), face = eng.current.npcs.find(n => n.id === id).img, q = c.q[id], base = { k:"talk", who:p.who, whoEn:p.whoEn, voice:p.voice, img:face };
     if (q?.done) { const [ko, en] = p.order[c.level] || ["서울에서 또 만나요!","See you in Seoul again!"]; setUi({ ...base, lines:[["다시 왔네요! 이 문장 기억해요?","You're back! Do you remember this sentence?"],[ko, en]], onDone:() => setUi(null) }); return; }
     if (p.final && c.syl.length < 7) { setUi({ ...base, lines:p.locked, onDone:() => setUi(null) }); return; }
     if (!q) { setUi({ ...base, lines:p.intro, last:"도와줄게요! / I'll help", onDone:() => { quest(id, { s:0, n:0, got:[] }, true); runStep(id); } }); return; }
@@ -71,7 +71,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
   const act = () => {
     const n = near; if (!n || uiRef.current) return; const c = live.current;
     if (n.kind === "npc") meet(n.o.id);
-    else if (n.kind === "folk") { setUi({ k:"talk", who:"서울 사람", whoEn:"Seoulite", img:n.o.img, lines:[n.o.say], onDone:() => setUi(null) }); }
+    else if (n.kind === "folk") { setUi({ k:"talk", who:"서울 사람", whoEn:"Seoulite", voice:n.o.voice, img:n.o.img, lines:[n.o.say], onDone:() => setUi(null) }); }
     else if (n.kind === "station") { const id = n.o.id; save(v => ({ seen: [...new Set([...v.seen, id])], hp: maxHp(levelOf(v.xp).l) }), true); setUi({ k:"map", travel:true }); if (c.hp < hpMax) say("역에서 쉬었어요. 하트가 모두 찼어요. / Hearts restored"); }
     else if (n.kind === "shop") setUi({ k:"shop" });
     else if (n.kind === "arcade") setUi({ k:"arcade" });
@@ -107,6 +107,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
 
   /* engine */
   useEffect(() => {
+    setHeroVoice(avatar);
     const on = {
       near: setNear, foe: f => { if (uiRef.current) return; sfx("start"); uiRef.current = "battle"; eng.current.paused = true; setUi({ k:"battle", foe:f }); },
       area: a => { if (!a) return; const p = placeOf(a); setBanner({ ko: p.ko, en: p.en }); setTimeout(() => setBanner(b => b?.ko === p.ko ? null : b), 2600); save(c => ({ seen: [...new Set([...c.seen, a])] })); const m = missionRef.current; if (m?.type === "travel" && m.place === a) finishRef.current(true); },
@@ -163,7 +164,7 @@ function Play({ file, start, avatar, status, onExit, onReload }) {
     {ui?.k === "battle" && <Battle foe={ui.foe} save={s} heroId={avatar} timed={!s.calm} onEnd={endBattle} onWord={word} onHint={() => save(c => ({ bag: { ...c.bag, hint: c.bag.hint - 1 } }))} />}
     {ui?.k === "rush" && <Rush save={s} place={ui.place} onWord={word} onEnd={n => { eng.current.callMagpie(false); save(c => ({ missions: c.missions + 1 })); reward(n * 6, n * 5, true); close(); }} />}
     {ui?.k === "offer" && <Panel title="까치가 미션을 가져왔어요!" sub="Random mission"><div className="sq-offer"><p className="sq-q">{{ rush:"다섯 문제를 풀어 볼래요?", travel:`${placeOf(ui.m.place).ko}에 가 볼래요?`, find:"숨은 말을 찾아 볼래요?", ambush:"힘센 도깨비가 나타났어요! 싸울래요?" }[ui.m.type]}</p><p className="sq-qen">{{ rush:"A quick quiz: five questions", travel:"Reach this place before time runs out", find:"Find one word crystal hidden near you", ambush:"A strong goblin wants to fight. Double rewards!" }[ui.m.type]}</p></div><div className="sq-act"><button className="px-btn small ghost" onClick={() => { eng.current.callMagpie(false); close(); }}>다음에요 / Later</button><button className="px-btn small" onClick={() => accept(ui.m)}>좋아요 / Accept</button></div></Panel>}
-    {ui?.k === "map" && <CityMap save={s} goal={goal} travel={ui.travel} pos={[eng.current.p.x / 16, eng.current.p.y / 16]} onClose={close} onTravel={id => { const [x, y] = STATIONS[id]; eng.current.go(x, y + 1.4); speak(`이번 역은 ${placeOf(id).ko}, ${placeOf(id).ko}역입니다.`); save({}, true); close(); say(`이번 역은 ${placeOf(id).ko}역입니다. / This stop is ${placeOf(id).en}.`); }} />}
+    {ui?.k === "map" && <CityMap save={s} goal={goal} travel={ui.travel} pos={[eng.current.p.x / 16, eng.current.p.y / 16]} onClose={close} onTravel={id => { const [x, y] = STATIONS[id]; eng.current.go(x, y + 1.4); speak(`이번 역은 ${placeOf(id).ko}, ${placeOf(id).ko}역입니다.`, false, { sex:"f" }); save({}, true); close(); say(`이번 역은 ${placeOf(id).ko}역입니다. / This stop is ${placeOf(id).en}.`); }} />}
     {ui?.k === "book" && <WordBook save={s} onClose={close} />}
     {ui?.k === "bag" && <Bag save={s} hpMax={hpMax} onClose={close} onUse={k => save(c => ({ hp: Math.min(hpMax, c.hp + ITEMS[k].heal), bag: { ...c.bag, [k]: c.bag[k] - 1 } }), true)} />}
     {ui?.k === "shop" && <Shop save={s} onClose={close} onBuy={k => { sfx("pick"); save(c => ({ coins: c.coins - ITEMS[k].price, bag: { ...c.bag, [k]: (c.bag[k] || 0) + 1 } }), true); }} />}

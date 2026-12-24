@@ -3,9 +3,9 @@ import { hero, buildArt } from "./art";
 import { mapImage } from "./engine";
 import { MW, MH, STATIONS, NPC_AT } from "./world";
 import { PLACES, ITEMS, LEVELS, SYLLABLES, placeOf } from "./content";
-import { makeDeck, makeQuestion, shuffle, speak, sfx } from "./quiz";
+import { makeDeck, makeQuestion, shuffle, speak, hush, sfx } from "./quiz";
 
-export const Say = ({ text }) => <button type="button" className="sq-say" onClick={() => speak(text, true)} aria-label={`${text} 듣기`}><svg viewBox="0 0 12 12" width="18" height="18" shapeRendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M1 4h2v4H1zM3 3h1v6H3zM4 2h1v8H4zM5 1h1v10H5zM7 4h1v4H7zM9 2h1v8H9z" /></svg></button>;
+export const Say = ({ text, voice }) => <button type="button" className="sq-say" onClick={() => speak(text, true, voice)} aria-label={`${text} 듣기`}><svg viewBox="0 0 12 12" width="18" height="18" shapeRendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M1 4h2v4H1zM3 3h1v6H3zM4 2h1v8H4zM5 1h1v10H5zM7 4h1v4H7zM9 2h1v8H9z" /></svg></button>;
 export function Sprite({ img, sx = 0, sy = 0, w, h, scale = 4, flip, className = "" }) {
   const r = useRef(null);
   useEffect(() => { const g = r.current.getContext("2d"); g.imageSmoothingEnabled = false; g.clearRect(0, 0, w, h); g.drawImage(img, sx, sy, w, h, 0, 0, w, h); }, [img, sx, sy, w, h]);
@@ -19,19 +19,19 @@ export function Panel({ title, sub, onClose, children, wide }) {
     <div className="sq-panel-h"><h2>{title}{sub && <small>{sub}</small>}</h2>{onClose && <button className="sq-x" onClick={onClose} aria-label="닫기">✕</button>}</div>{children}</div></div>;
 }
 
-export function Dialog({ who, whoEn, img, lines, onDone, last = "좋아요 / OK" }) {
+export function Dialog({ who, whoEn, voice, img, lines, onDone, last = "좋아요 / OK" }) {
   const [i, setI] = useState(0), btn = useRef(null), [ko, en] = lines[i], end = i === lines.length - 1;
-  useEffect(() => { btn.current?.focus(); sfx("talk"); }, [i]);
+  useEffect(() => { btn.current?.focus(); sfx("talk"); speak(ko, false, voice); return hush; }, [i, ko, voice]);
   return <div className="sq-dialog" role="dialog" aria-label={who}>{img && <div className="sq-face"><Sprite img={img} w={20} h={17} scale={4} /></div>}
-    <div className="sq-lines"><b>{who} <small>{whoEn}</small></b><p lang="ko">{ko} <Say text={ko} /></p><p className="en" lang="en">{en}</p></div>
+    <div className="sq-lines"><b>{who} <small>{whoEn}</small></b><p lang="ko">{ko} <Say text={ko} voice={voice} /></p><p className="en" lang="en">{en}</p></div>
     <button ref={btn} className="px-btn small" onKeyDown={e => e.repeat && e.preventDefault()} onClick={() => end ? onDone() : setI(i + 1)}>{end ? last : "다음 / Next"}</button></div>;
 }
 
 export function Learn({ place, onDone }) {
   const [i, setI] = useState(0), w = place.words[i], end = i === place.words.length - 1;
-  useEffect(() => { speak(w[0]); }, [w]);
+  useEffect(() => { speak(w[0], false, place.voice); }, [w, place]);
   return <Panel title="새 단어" sub={`New words · ${i + 1} / ${place.words.length}`}>
-    <div className="sq-card"><p className="ko" lang="ko">{w[0]}</p><p className="en" lang="en">{w[1]}</p><Say text={w[0]} /></div>
+    <div className="sq-card"><p className="ko" lang="ko">{w[0]}</p><p className="en" lang="en">{w[1]}</p><Say text={w[0]} voice={place.voice} /></div>
     <div className="sq-dots" aria-hidden="true">{place.words.map((_, k) => <i key={k} className={k <= i ? "on" : ""} />)}</div>
     <div className="sq-act"><button className="px-btn small ghost" disabled={!i} onClick={() => setI(i - 1)}>이전 / Back</button><button className="px-btn small" onClick={() => end ? onDone() : setI(i + 1)}>{end ? "다 외웠어요 / Done" : "다음 / Next"}</button></div></Panel>;
 }
