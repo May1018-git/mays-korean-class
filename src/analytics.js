@@ -68,7 +68,7 @@ export function TeacherAnalytics({ data, students, studentsState, parseDate, par
       .then(t => on && setFeed(lessonsFromICS(t, parseDate)))
       .catch(() => { if (on) { setFeedErr(true); setFeed({}); } });
     return () => { on = false; };
-  }, [data.icsUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data.icsUrl]);
 
   // Adds past lessons to the log inside a transaction, so a failed read can never erase it.
   const addToLog = (extra, viaFeed) => runTransaction(db, async tx => {
@@ -80,7 +80,7 @@ export function TeacherAnalytics({ data, students, studentsState, parseDate, par
   });
   useEffect(() => {
     if (feed && Object.keys(feed).some(t => +t < now)) addToLog(feed, true).catch(() => {});
-  }, [feed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [feed]);
 
   const saveCfg = patch => { setCfg(c => ({ ...c, ...patch, match: { ...c.match, ...patch.match } })); setDoc(SET(), { value: patch }, { merge: true }).catch(() => setMsg("설정을 저장하지 못했어요. 인터넷 연결을 확인해 주세요.")); };
   const importFile = async e => {
@@ -126,7 +126,7 @@ export function TeacherAnalytics({ data, students, studentsState, parseDate, par
     }).sort((a, b) => b.c - a.c);
     const trials = past.filter(l => l.tr), back = trials.filter(l => all.some(k => k.n === l.n && k.t > l.t)).length;
     return { past, act, heat, wd, days, people, trials: trials.length, back, hours: past.reduce((s, l) => s + l.m, 0) / 60 };
-  }, [all, y, students, cfg, basis, now]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, y, students, cfg, basis, now]);
 
   if (!log || !feed || studentsState === "loading") return <p className="px-note">수업 기록을 불러오는 중…</p>;
 

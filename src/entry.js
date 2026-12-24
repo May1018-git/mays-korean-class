@@ -93,7 +93,7 @@ export function PendingScreen({ user, data, onApproved, onRejected, onCancel }) 
   useEffect(() => {
     if (status === "approved") onApproved();
     if (status === "rejected") onRejected();
-  }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [status]);
   return (
     <div className="px-login">
       <div className="px-login-bg"><PixelScene full season="night" scale={window.innerWidth < 700 ? 3 : 4} house /></div>
